@@ -4,6 +4,7 @@ title = "JSON results from the write commands, and check --json"
 bucket = "next"
 rank = 10
 filed = 2026-11-25
+milestone = ["gui-edit"]
 depends_on = ["gui-read-interface"]
 +++
 
