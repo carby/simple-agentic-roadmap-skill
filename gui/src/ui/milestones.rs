@@ -307,19 +307,25 @@ fn cards(ui: &mut egui::Ui, list: &[Summary], selected: Option<&str>, view: &UiS
 }
 
 /// A small tag after a due item: its state, or what it waits on.
+/// A small tag after a due item: its state, or what it waits on. It takes
+/// the room left on the line and no more, cutting its text with "…" (the
+/// full text on hover); with almost no room left it is left out.
 fn due_tag(ui: &mut egui::Ui, text: &str, colour: Color32, fill: Color32) {
+    let room = ui.available_width() - 8.0;
+    if room < 24.0 {
+        return;
+    }
     let frame = egui::Frame::new()
         .fill(fill)
         .stroke(Stroke::new(1.0, colour))
         .corner_radius(3)
         .inner_margin(egui::Margin::symmetric(4, 0));
-    frame.show(ui, |ui| {
-        ui.label(RichText::new(text).font(mono(10.5)).color(if fill == palette::PAPER {
-            colour
-        } else {
-            palette::PAPER
-        }));
+    let shown = frame.show(ui, |ui| {
+        ui.set_max_width(room);
+        let ink = if fill == palette::PAPER { colour } else { palette::PAPER };
+        ui.add(egui::Label::new(RichText::new(text).font(mono(10.5)).color(ink)).truncate())
     });
+    shown.inner.on_hover_text(text);
 }
 
 fn card(ui: &mut egui::Ui, s: &Summary, height: f32, selected: bool, view: &UiState, actions: &mut Vec<Action>) {
@@ -635,6 +641,21 @@ mod tests {
         h.get_all_by_label("◆ v1").next().unwrap().click();
         h.run();
         assert_eq!(h.state().0.view, View::Milestone("v1".into()));
+    }
+
+    #[test]
+    fn a_long_tag_is_cut_to_fit_its_card() {
+        let long = "a-dependency-with-a-name-far-too-long-for-any-card";
+        let s = snap(
+            vec![open(long, "now", 1, &[]), open("b", "now", 2, &[long])],
+            vec![],
+            vec![milestone("v1", "2026-12-31", false, &["b"], &[])],
+        );
+        let mut h = window_with(s, "b", [1400.0, 900.0]);
+        command(&mut h, Key::Num2);
+        let card = h.get_by_label_contains("milestone, v1,").rect();
+        let tag = h.get_by_label_contains("waits ↑a-dependency").rect();
+        assert!(card.contains_rect(tag), "{card:?} {tag:?}");
     }
 
     #[test]
