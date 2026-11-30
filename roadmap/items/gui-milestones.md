@@ -1,11 +1,12 @@
 +++
 id = "gui-milestones"
 title = "The GUI's Milestones tab and milestone page"
-bucket = "next"
-rank = 4
+bucket = "now"
+rank = 18
 filed = 2026-11-25
 milestone = ["gui-preview"]
 depends_on = ["gui-dependency-graph"]
+updated = 2026-11-30
 +++
 
 The Milestones tab (Ctrl+2) and the milestone page, as the notes in [gui-breakdown](../archive/gui-breakdown.md) settle them.

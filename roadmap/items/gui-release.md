@@ -1,11 +1,12 @@
 +++
 id = "gui-release"
 title = "Release the GUI as prebuilt binaries per platform"
-bucket = "next"
-rank = 5
+bucket = "now"
+rank = 19
 filed = 2026-11-25
 milestone = ["gui-preview"]
 depends_on = ["gui-scaffold", "gui-ci-builds"]
+updated = 2026-11-30
 +++
 
 The GUI ships as prebuilt binaries per platform, as [gui-breakdown](../archive/gui-breakdown.md) leans, from its own release pipeline in this repo (see [decisions.md](../decisions.md), 2026-11-23).

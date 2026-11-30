@@ -1,11 +1,12 @@
 +++
 id = "gui-item-page"
 title = "The GUI's item page, with history and navigation"
-bucket = "next"
-rank = 3
+bucket = "now"
+rank = 17
 filed = 2026-11-25
 milestone = ["gui-preview"]
 depends_on = ["gui-queue", "gui-dependency-graph"]
+updated = 2026-11-30
 +++
 
 The item page, opened with Enter or a double-click on a queue row, as the notes in [gui-breakdown](../archive/gui-breakdown.md) settle it. It mirrors the milestone page.
