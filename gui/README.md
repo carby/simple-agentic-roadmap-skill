@@ -68,8 +68,9 @@ Each row is one item, in queue order, under a separator per bucket.
   - A small ↑ means the item depends on something that isn't drawn here.
 - **Tags:**
   - `gate` and `⊘ blocked_on`;
-  - `↑id`, for an open dependency that a collapsed bucket or the filter
-    hides;
+  - `↑id`, for a dependency that isn't drawn: a collapsed bucket or the
+    filter hides it, or it is archived and Show archived or the fold hides
+    it;
   - `needed first`, in a filtered view;
   - a yellow `changed` when the item's file changed on disk since the last
     load;
@@ -95,11 +96,19 @@ Each row is one item, in queue order, under a separator per bucket.
 
 ## The Milestones tab
 
-Ctrl+2 shows every milestone roadmap.toml declares, in date order: as
-cards while there are six or fewer, as a list past that. Each shows its
-date (√ once reached, red "late N d" once passed), the one counting phrase
-used everywhere ("2 due open, 1 needed first · 1 closed") and a progress
-bar.
+Ctrl+2 shows every milestone roadmap.toml declares, in date order.
+
+- **A timeline** runs across the top: months, the past shaded, a red line
+  for today, and a hexagon at each milestone's date (grey once reached, a
+  red edge once late, a blue ring on the selected one). Labels that would
+  overlap stack.
+- **Below it, a card per milestone** while there are six or fewer, and a
+  list past that. A card shows its date (√ once reached, "late N days" once
+  passed), the open items due for it with their place in the queue and a
+  tag for their state or what they wait on, what waits on it, and the one
+  counting phrase used everywhere ("2 due open, 1 needed first · 1
+  closed"). A reached milestone's card is faded and lists what shipped for
+  it. A click on an item opens its page.
 
 | Key | Does |
 |---|---|
@@ -110,18 +119,23 @@ bar.
 
 ## The milestone page
 
-A milestone's page has the item page's toolbar and pinned header, with
-the counting phrase and a progress bar: shipped items of shipped plus due
-open ones. Declined items don't count, and the bar says how many it left
-out. Below it:
+A milestone's page has the item page's toolbar and a pinned header: its
+date and whether it was reached, the counting phrase, and what waits on it.
+Below it:
 
+- **A progress bar** of every item due for it: shipped in green, declined
+  in grey, with the count under it ("2 of 4 due items closed: 1 shipped, 1
+  declined"). A declined item counts as closed, never as shipped.
 - **The graph** runs into the milestone with every level open: each item
   due for it, and every open item those wait on that isn't, tinted as
-  needed first. All the closed items due for it fold into one "√ n closed"
-  card; what waits on the milestone is on its right.
-- **Still to land** lists the due open items and what they need first, in
-  an order they can land in, and **Closed** lists the closed ones with how
-  they closed. A click opens that item's page.
+  needed first, under headings that say which is which. All the closed
+  items due for it fold into one "√ n closed" card, in the leftmost column;
+  what waits on the milestone is on its right. The milestone itself, in the
+  middle, shows its title, date and counts.
+- **Three panels:** Still to land (the due open items and what they need
+  first, in an order they can land in, each with its state), Closed (how
+  and when each closed), and Waits on (the items whose depends_on names the
+  milestone, and what else they wait on). A click opens that item's page.
 
 ## The item page
 
@@ -276,9 +290,10 @@ Drawing is checked by hand, before a release and after changing `ui/`:
    - the fork from `base` and the merge into `merge`;
    - a late chip on `base`, "+1" on `fork-b`, ◇ v3 on `needs-old`, and √ on
      `reached-only`;
-   - a `gate` tag on `merge`, and `⊘ blocked_on` on `question`.
+   - a `gate` tag on `merge`, and `⊘ blocked_on` on `question`;
+   - `↑old-done` on `needs-old`, whose archived dependency isn't shown.
 
-   Show archived lists `old-done` and folds the other two. Unfolding lists
+   Show archived lists `old-done`, with `↑old-root`, and folds the other two. Unfolding lists
    `old-root` above `old-done`, with a grey lane between them and into
    `needs-old`.
 3. **Keys:**

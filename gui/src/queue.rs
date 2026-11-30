@@ -65,7 +65,8 @@ pub enum TagKind {
     NeededFirst,
     Gate,
     Blocked,
-    /// An open dependency hidden by a collapse or the filter.
+    /// A dependency that isn't drawn: hidden by a collapse, the filter,
+    /// Show archived or the fold.
     Hidden,
     Changed,
 }
@@ -246,7 +247,13 @@ fn matches(item: &Item, needle: &str) -> bool {
 
 pub fn build(snapshot: &Snapshot, options: &Options, changed: &BTreeSet<String>, today: Date) -> Queue {
     let milestones: HashMap<&str, &Milestone> = snapshot.milestones.iter().map(|m| (m.id.as_str(), m)).collect();
-    let open: HashMap<&str, &Item> = snapshot.items.iter().map(|i| (i.id.as_str(), i)).collect();
+    // Every item, open or archived, by id.
+    let known: HashMap<&str, &Item> = snapshot
+        .items
+        .iter()
+        .chain(&snapshot.archived)
+        .map(|i| (i.id.as_str(), i))
+        .collect();
     let needle = options.find.to_lowercase();
 
     // Which open items the filter keeps, and which of those are needed first.
@@ -408,7 +415,7 @@ pub fn build(snapshot: &Snapshot, options: &Options, changed: &BTreeSet<String>,
                     .cloned()
                     .collect(),
                 archived: item.archived,
-                stub: !hidden_deps(item, &open, &drawn).is_empty(),
+                stub: !hidden_deps(item, &known, &drawn).is_empty(),
             }),
             _ => None,
         })
@@ -439,7 +446,7 @@ pub fn build(snapshot: &Snapshot, options: &Options, changed: &BTreeSet<String>,
                     RowKind::Item(item_row(
                         item,
                         &milestones,
-                        &open,
+                        &known,
                         &drawn,
                         needed.contains(&item.id),
                         changed.contains(&item.path),
@@ -488,21 +495,36 @@ impl Counts {
         )
     }
 
-    /// Shipped of shipped plus due open. Declined items don't count as
-    /// progress, and what is needed first is in the phrase, not the bar.
-    pub fn progress(&self) -> (usize, usize) {
-        let shipped = self.shipped.len();
-        (shipped, shipped + self.due_open.len())
+    /// Closed of every item due for it: (shipped, declined, total). A
+    /// declined item counts as closed, drawn grey, never as shipped.
+    pub fn progress(&self) -> (usize, usize, usize) {
+        let (shipped, declined) = (self.shipped.len(), self.declined.len());
+        (shipped, declined, shipped + declined + self.due_open.len())
     }
 
-    /// "1 shipped of 3 · 1 declined, not counted"
+    /// "2 of 4 due items closed: 1 shipped, 1 declined"
     pub fn progress_text(&self) -> String {
-        let (done, of) = self.progress();
-        let mut text = format!("{done} shipped of {of}");
-        if !self.declined.is_empty() {
-            text.push_str(&format!(" · {} declined, not counted", self.declined.len()));
+        let (shipped, declined, total) = self.progress();
+        if total == 0 {
+            return "nothing due".into();
+        }
+        let closed = shipped + declined;
+        let items = if total == 1 { "due item" } else { "due items" };
+        let mut text = format!("{closed} of {total} {items} closed");
+        if declined > 0 {
+            text.push_str(&format!(": {shipped} shipped, {declined} declined"));
         }
         text
+    }
+
+    /// The bar's name for a screen reader: the text, and what is open.
+    pub fn progress_label(&self) -> String {
+        let open = self.due_open.len();
+        if open == 0 {
+            self.progress_text()
+        } else {
+            format!("{}, {open} open", self.progress_text())
+        }
     }
 }
 
@@ -550,13 +572,15 @@ fn needed_first(due: &[&Item], open: &HashMap<&str, &Item>) -> HashSet<String> {
     needed
 }
 
-/// Open dependencies that exist but aren't drawn. An archived dependency
-/// hidden because Show archived is off is not news, so it isn't listed.
-fn hidden_deps<'a>(item: &'a Item, open: &HashMap<&str, &Item>, drawn: &HashSet<&str>) -> Vec<&'a str> {
+/// Dependencies on items, open or archived, that aren't drawn: a collapse,
+/// the filter, Show archived or the fold hides them. A name that is no item
+/// at all is check's to report, and a milestone is a chip.
+fn hidden_deps<'a>(item: &'a Item, known: &HashMap<&str, &Item>, drawn: &HashSet<&str>) -> Vec<(&'a str, bool)> {
     item.depends_on
         .iter()
         .map(String::as_str)
-        .filter(|d| open.contains_key(d) && !drawn.contains(d))
+        .filter(|d| !drawn.contains(d))
+        .filter_map(|d| known.get(d).map(|i| (d, i.archived)))
         .collect()
 }
 
@@ -597,11 +621,16 @@ fn item_row(
     if let Some(blocked) = item.text("blocked_on") {
         tags.push(tag(TagKind::Blocked, "⊘ blocked_on", &format!("blocked on: {blocked}")));
     }
-    for dep in hidden_deps(item, open, drawn) {
+    for (dep, archived) in hidden_deps(item, open, drawn) {
+        let why = if archived {
+            "which is archived: Show archived shows it"
+        } else {
+            "which is hidden"
+        };
         tags.push(tag(
             TagKind::Hidden,
             &format!("↑{dep}"),
-            &format!("depends on {dep}, which is hidden"),
+            &format!("depends on {dep}, {why}"),
         ));
     }
     if changed {
@@ -1039,14 +1068,46 @@ pub mod tests {
     }
 
     #[test]
-    fn an_archived_dependency_hidden_by_show_archived_is_not_flagged() {
+    fn an_archived_dependency_hidden_by_show_archived_is_flagged() {
         let s = snap(
-            vec![open("b", "now", 1, &["old", "gui-preview"])],
+            vec![open("b", "now", 1, &["old", "gui-preview", "nowhere"])],
             vec![closed("old", "shipped", &[], &["b"])],
         );
         let q = build_with(&s, &Options::default());
-        assert!(row(&q, "b").tags.is_empty());
-        assert!(!q.rows[1].lane.stub);
+        let tags = &row(&q, "b").tags;
+        assert_eq!(tags.len(), 1, "not the milestone, nor a name that is no item");
+        assert_eq!((tags[0].kind, tags[0].text.as_str()), (TagKind::Hidden, "↑old"));
+        assert!(tags[0].hover.contains("Show archived shows it"));
+        assert!(q.rows[1].lane.stub);
+
+        // Shown, it gets a lane and no tag.
+        let shown = Options {
+            show_archived: true,
+            ..Options::default()
+        };
+        assert!(row(&build_with(&s, &shown), "b").tags.is_empty());
+    }
+
+    #[test]
+    fn progress_counts_closed_of_every_due_item() {
+        let c = Counts {
+            due_open: vec!["a".into(), "b".into()],
+            needed: vec![],
+            shipped: vec!["s".into()],
+            declined: vec!["d".into()],
+        };
+        assert_eq!(c.progress(), (1, 1, 4));
+        assert_eq!(c.progress_text(), "2 of 4 due items closed: 1 shipped, 1 declined");
+        assert_eq!(
+            c.progress_label(),
+            "2 of 4 due items closed: 1 shipped, 1 declined, 2 open"
+        );
+        let plain = Counts {
+            declined: vec![],
+            ..c.clone()
+        };
+        assert_eq!(plain.progress_text(), "1 of 3 due items closed");
+        assert_eq!(Counts::default().progress_text(), "nothing due");
     }
 
     #[test]
@@ -1370,9 +1431,10 @@ pub mod tests {
         let merge = &q.rows[q.position("merge").unwrap()].lane;
         assert_eq!(merge.into.len(), 2, "both branches end at merge");
         assert_eq!(row(&q, "needs-old").chips[0].text(), "◇ v3");
-        assert!(
-            row(&q, "needs-old").tags.is_empty(),
-            "a hidden archived dependency isn't flagged"
+        assert_eq!(
+            row(&q, "needs-old").tags[0].text,
+            "↑old-done",
+            "a hidden archived dependency is flagged"
         );
         assert!(row(&q, "reached-only").chips[0].reached);
         assert_eq!(row(&q, "reached-only").glyph, Glyph::Ready);
@@ -1385,6 +1447,7 @@ pub mod tests {
         };
         let q = build(&s, &shown, &BTreeSet::new(), real_today);
         assert_eq!(keys(&q)[..3], ["§archived", "old-done", FOLD]);
+        assert_eq!(row(&q, "old-done").tags[1].text, "↑old-root", "folded, so flagged");
         let unfolded = Options {
             archived_unfolded: true,
             ..shown

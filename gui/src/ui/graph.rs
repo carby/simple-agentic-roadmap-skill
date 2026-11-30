@@ -8,8 +8,9 @@
 //! and moves focus the way `Graph::step` says.
 
 use eframe::egui::{
-    self, Color32, CornerRadius, EventFilter, FocusDirection, Key, Modifiers, Painter, Rect, RichText, ScrollArea,
-    Sense, Shape, Stroke, StrokeKind, TextFormat, WidgetInfo, epaint::CubicBezierShape, pos2, text::LayoutJob, vec2,
+    self, Color32, CornerRadius, EventFilter, FocusDirection, FontId, Key, Modifiers, Painter, Rect, RichText,
+    ScrollArea, Sense, Shape, Stroke, StrokeKind, TextFormat, WidgetInfo, epaint::CubicBezierShape, pos2,
+    text::LayoutJob, vec2,
 };
 
 use super::queue::{body, line, mono, pill, put};
@@ -114,6 +115,26 @@ pub fn graph_view(
                 edge.from == g.centre,
                 edge.to == g.centre,
             );
+        }
+        // Around a milestone, what each run of columns holds, in the
+        // margin above the cards.
+        for h in &g.headings {
+            let left = origin.x + h.from as f32 * PITCH;
+            let width = (h.to - h.from) as f32 * PITCH + CARD_W;
+            let mut job = LayoutJob::default();
+            job.append(
+                &h.text.to_uppercase(),
+                0.0,
+                TextFormat {
+                    extra_letter_spacing: 0.6,
+                    ..TextFormat::simple(body(11.0), palette::MUTED)
+                },
+            );
+            job.wrap.max_width = width;
+            job.wrap.max_rows = 1;
+            job.wrap.overflow_character = Some('…');
+            let galley = p.layout_job(job);
+            p.galley(pos2(left, rect.min.y + 4.0), galley, palette::MUTED);
         }
         let milestone_centre = matches!(centre, Node::Milestone(_));
         for (index, card) in g.cards.iter().enumerate() {
@@ -350,12 +371,56 @@ fn paint_card(p: &Painter, card: &Card, rect: Rect, is_centre: bool, milestone_c
                 pill(p, o, x, tag_y, colours, 3);
             }
         }
+        Kind::Milestone(m) if is_centre => {
+            // The centre: everything about the milestone, centred, on amber.
+            p.rect(
+                rect,
+                round,
+                palette::CHANGED_FILL,
+                Stroke::new(2.0, palette::MILESTONE),
+                StrokeKind::Inside,
+            );
+            let glyph = if m.reached { "√" } else { "◆" };
+            let id = card.node.as_ref().map_or("", |n| n.id());
+            let mut job = LayoutJob {
+                halign: egui::Align::Center,
+                ..LayoutJob::default()
+            };
+            let mut add = |text: &str, font: FontId, colour: Color32| {
+                job.append(text, 0.0, TextFormat::simple(font, colour));
+            };
+            add(&format!("{glyph} {id}\n"), mono(18.0), palette::MILESTONE_TEXT);
+            add(&format!("{}\n", m.title), body(13.0), palette::TEXT);
+            if let Some(date) = &m.date {
+                add(&format!("{date}\n"), mono(12.0), palette::MUTED);
+            }
+            if let Some(c) = &m.counts {
+                let (shipped, declined, total) = c.progress();
+                add("\n", body(8.0), palette::TEXT);
+                // egui's default fonts have no bold: the count stands out by
+                // size and colour instead.
+                add(&format!("{} of {total}", shipped + declined), body(14.5), palette::TEXT);
+                add(" closed\n", body(13.0), palette::MUTED);
+                add(
+                    &format!("{} due open\n{} needed first", c.due_open.len(), c.needed.len()),
+                    body(12.5),
+                    palette::MUTED,
+                );
+            }
+            job.wrap.max_width = inner;
+            let galley = p.layout_job(job);
+            let pos = pos2(
+                rect.center().x - galley.size().x / 2.0,
+                rect.center().y - galley.size().y / 2.0,
+            );
+            p.galley(pos, galley, palette::TEXT);
+        }
         Kind::Milestone(m) => {
             p.rect(
                 rect,
                 round,
                 palette::PAPER,
-                Stroke::new(if is_centre { 2.0 } else { 1.2 }, palette::MILESTONE),
+                Stroke::new(1.2, palette::MILESTONE),
                 StrokeKind::Inside,
             );
             let glyph = if m.reached { "√" } else { "◆" };

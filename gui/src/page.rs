@@ -359,6 +359,67 @@ pub fn sections(body: &str) -> Vec<Section> {
     out
 }
 
+/// "a", "a and b", "a, b and c".
+pub fn join_and(parts: &[String]) -> String {
+    match parts {
+        [] => String::new(),
+        [one] => one.clone(),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+    }
+}
+
+/// What an open item still waits on: its open dependencies, and the
+/// milestones its depends_on names that nobody has reached, as ◇.
+pub fn waits_on(snapshot: &Snapshot, item: &Item) -> Vec<String> {
+    item.depends_on
+        .iter()
+        .filter_map(|d| {
+            if snapshot.items.iter().any(|i| &i.id == d) {
+                Some(d.clone())
+            } else if snapshot.milestones.iter().any(|m| &m.id == d && m.reached.is_none()) {
+                Some(format!("◇ {d}"))
+            } else {
+                None
+            }
+        })
+        .collect()
+}
+
+/// An item's state in words: "● ready", "○ waits on a and ◇ m",
+/// "◌ in Later", "⊘ blocked on a question", or "archived".
+pub fn state_words(snapshot: &Snapshot, item: &Item) -> String {
+    match queue::glyph(item) {
+        Glyph::Archived => "archived".into(),
+        Glyph::Later => "◌ in Later".into(),
+        Glyph::Blocked => "⊘ blocked on a question".into(),
+        Glyph::Ready => "● ready".into(),
+        Glyph::Waiting | Glyph::Unknown => {
+            let waits = waits_on(snapshot, item);
+            if waits.is_empty() {
+                "○ waiting".into()
+            } else {
+                format!("○ waits on {}", join_and(&waits))
+            }
+        }
+    }
+}
+
+/// A line of Still to land's detail, around `centre`: its state, then
+/// "needed first" and "gate" where they apply. The parts, to join with " · ".
+pub fn landing_detail(snapshot: &Snapshot, id: &str, centre: &Node) -> Vec<String> {
+    let Some(item) = find(snapshot, id) else {
+        return vec![];
+    };
+    let mut parts = vec![state_words(snapshot, item)];
+    if graph::is_needed_first(snapshot, centre, id) {
+        parts.push("needed first".into());
+    }
+    if item.text("gate").is_some() {
+        parts.push("gate".into());
+    }
+    parts
+}
+
 /// Where a link in an item's text goes.
 pub fn link_target(snapshot: &Snapshot, dest: &str) -> Link {
     let dest = dest.trim();
@@ -614,5 +675,39 @@ mod tests {
             .skip(1)
             .filter_map(|rest| rest.split(')').next().map(String::from))
             .collect()
+    }
+
+    #[test]
+    fn landing_detail_says_the_state_and_why_it_matters_here() {
+        let mut gated = item("g", "now", 3, &["a", "v1"]);
+        gated.frontmatter = json!({"title": "G", "bucket": "now", "rank": 3, "gate": "when ready"});
+        let s = snap(
+            vec![
+                item("a", "now", 1, &[]),
+                gated,
+                item("x", "now", 4, &["a", "g"]),
+                item("l", "later", 1, &[]),
+            ],
+            vec![],
+            vec![
+                milestone("v1", "2099-01-01", false, &["x"], &[]),
+                milestone("v0", "2026-01-01", true, &[], &[]),
+            ],
+        );
+        let around = |c: &str| Node::Item(c.into());
+        assert_eq!(landing_detail(&s, "a", &around("x")), ["● ready", "needed first"]);
+        assert_eq!(
+            landing_detail(&s, "g", &around("x")),
+            ["○ waits on a and ◇ v1", "needed first", "gate"]
+        );
+        assert_eq!(
+            landing_detail(&s, "l", &around("x")),
+            ["◌ in Later", "needed first"],
+            "not due for v1, so needed first, though nothing here waits on it"
+        );
+        let m = Node::Milestone("v1".into());
+        assert_eq!(landing_detail(&s, "x", &m), ["○ waits on a and g"]);
+        assert_eq!(landing_detail(&s, "a", &m), ["● ready", "needed first"]);
+        assert_eq!(join_and(&["a".into(), "b".into(), "c".into()]), "a, b and c");
     }
 }

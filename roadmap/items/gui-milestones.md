@@ -21,3 +21,9 @@ The Milestones tab (Ctrl+2) and the milestone page, as the notes in [gui-breakdo
 It reads only what the snapshot from [gui-read-interface](../archive/gui-read-interface.md) carries.
 
 Done when the tab and the page draw this roadmap's milestones, including gui-preview, with every case above.
+
+**2026-11-30:** built, then brought in line with the design canvas after a look at the running app. What it settled:
+- Progress counts closed of every item due for the milestone: shipped in green, declined in grey ("2 of 4 due items closed: 1 shipped, 1 declined"). A declined item counts as closed, never as shipped. This replaces "declined ones … don't count" above.
+- All the closed items due for a milestone fold into one card in the graph's leftmost column, so their edges still run left to right; the canvas draws it beside the due items.
+- The Milestones tab has the canvas's timeline, and its cards list their due items; past six milestones they become a list, which, like the queue, doesn't announce a moved selection to a screen reader.
+- The queue's ↑ now flags a dependency on an archived item too, when Show archived or the fold hides it, as the canvas has it. This reverses what [gui-queue](../archive/gui-queue.md) settled.

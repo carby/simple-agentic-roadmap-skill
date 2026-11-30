@@ -8,7 +8,7 @@
 //! walks there instead.
 
 use eframe::egui::{
-    self, FontId, OutputCommand, RichText, ScrollArea, Sense, Stroke, TextFormat, pos2, text::LayoutJob, vec2,
+    self, Color32, FontId, OutputCommand, RichText, ScrollArea, Sense, Stroke, TextFormat, pos2, text::LayoutJob, vec2,
 };
 use egui_commonmark::CommonMarkViewer;
 
@@ -264,35 +264,41 @@ pub fn page(ui: &mut egui::Ui, state: &State, view: &mut UiState, actions: &mut 
     take_links(ui.ctx(), snapshot, actions);
 }
 
-/// The milestone page's header: glyph, id, title, its date, the counting
-/// phrase and the progress bar.
+/// The milestone page's header: glyph, id, title; its date and whether it
+/// was reached; the counting phrase, and what waits on it.
 pub fn milestone_header(ui: &mut egui::Ui, page: &MilestonePage) {
     let s = &page.summary;
     ui.add_space(4.0);
     ui.horizontal(|ui| {
         let glyph = if s.card.reached { "√" } else { "◆" };
-        ui.label(
-            RichText::new(format!("{glyph} {}", s.id))
-                .font(mono(14.0))
-                .color(palette::MILESTONE_TEXT),
-        );
-        ui.label(RichText::new(&s.title).font(body(17.0)).color(palette::TEXT).strong());
+        ui.label(RichText::new(glyph).size(18.0).color(palette::MILESTONE));
+        ui.label(RichText::new(&s.id).font(mono(13.0)).color(palette::MUTED));
+        ui.label(RichText::new(&s.title).font(body(18.0)).color(palette::TEXT).strong());
     });
     let colour = if s.card.late.is_some() {
         palette::LATE
     } else {
-        palette::MUTED
+        Color32::from_rgb(0x3d, 0x3c, 0x39)
     };
-    ui.label(RichText::new(&s.when).color(colour));
-    ui.label(RichText::new(s.counts.phrase()).color(palette::MUTED));
-    let (done, of) = s.counts.progress();
-    let fraction = if of == 0 { 0.0 } else { done as f32 / of as f32 };
-    ui.add(
-        egui::ProgressBar::new(fraction)
-            .desired_width(360.0)
-            .fill(palette::SHIPPED)
-            .text(s.counts.progress_text()),
-    );
+    ui.label(RichText::new(&s.status).color(colour));
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = 0.0;
+        let c = &s.counts;
+        ui.label(
+            RichText::new(format!(
+                "{} due open, {} needed first",
+                c.due_open.len(),
+                c.needed.len()
+            ))
+            .color(palette::TEXT)
+            .strong(),
+        );
+        let mut rest = format!(" · {} closed", c.shipped.len() + c.declined.len());
+        if !page.waiting.is_empty() {
+            rest.push_str(&format!(" · {} waits on it", page.waiting.len()));
+        }
+        ui.label(RichText::new(rest).color(Color32::from_rgb(0x3d, 0x3c, 0x39)));
+    });
     ui.add_space(4.0);
 }
 
@@ -304,6 +310,8 @@ pub fn milestone_page(ui: &mut egui::Ui, state: &State, view: &mut UiState, acti
     };
     let mut taken: Vec<Action> = Vec::new();
     document(ui, state, view, |ui, view| {
+        progress(ui, &page.summary.counts);
+        ui.add_space(10.0);
         if let Some(g) = state.graph() {
             graph::graph_view(
                 ui,
@@ -315,74 +323,171 @@ pub fn milestone_page(ui: &mut egui::Ui, state: &State, view: &mut UiState, acti
             );
         }
         ui.add_space(14.0);
-        let mut left: Vec<Action> = Vec::new();
-        let mut right: Vec<Action> = Vec::new();
-        beside(
-            ui,
-            360.0,
-            TEXT_MAX,
-            |ui| milestone_still(ui, &page, &mut left),
-            |ui| milestone_closed(ui, &page, &mut right),
-        );
-        taken.extend(left);
-        taken.extend(right);
+        panels(ui, &page, &mut taken);
     });
     actions.extend(taken);
 }
 
-fn milestone_still(ui: &mut egui::Ui, page: &MilestonePage, actions: &mut Vec<Action>) {
-    ui.label(RichText::new(format!("Still to land: {}", page.still.len())).color(palette::MUTED));
-    if page.still.is_empty() {
-        ui.label(RichText::new("Nothing; every item due for it has closed.").color(palette::FAINT));
-    }
-    for (landing, needed) in &page.still {
-        let Landing::Item { id, title, glyph } = landing else {
-            continue;
-        };
-        let mut text = format!("{}  {id} — {title}", glyph_mark(*glyph));
-        if *needed {
-            text.push_str("  · needed first");
-        }
-        let colour = if *needed {
-            palette::MILESTONE_TEXT
-        } else {
-            palette::TEXT
-        };
-        if ui
-            .add(
-                egui::Label::new(RichText::new(text).color(colour))
-                    .sense(Sense::click())
-                    .truncate(),
-            )
-            .on_hover_cursor(egui::CursorIcon::PointingHand)
-            .clicked()
-        {
-            actions.push(Action::Msg(Msg::Visit(landing.node())));
-        }
-    }
+/// The progress bar, at most 640px wide, with its words under it. The bar
+/// is one widget, so a screen reader hears the count with what is open.
+fn progress(ui: &mut egui::Ui, counts: &crate::queue::Counts) {
+    let width = ui.available_width().min(TEXT_MAX);
+    let (rect, response) = ui.allocate_exact_size(vec2(width, 12.0), Sense::hover());
+    super::milestones::progress_bar(ui.painter(), rect, counts);
+    let (shipped, declined, total) = counts.progress();
+    let label = counts.progress_label();
+    response.widget_info(|| {
+        let mut info = egui::WidgetInfo::labeled(egui::Role::ProgressIndicator, true, &label);
+        info.value = (total > 0).then(|| (shipped + declined) as f64 / total as f64);
+        info
+    });
+    ui.label(RichText::new(counts.progress_text()).color(Color32::from_rgb(0x3d, 0x3c, 0x39)));
 }
 
-fn milestone_closed(ui: &mut egui::Ui, page: &MilestonePage, actions: &mut Vec<Action>) {
-    ui.label(RichText::new(format!("Closed: {}", page.closed.len())).color(palette::MUTED));
-    for c in &page.closed {
-        let colour = if c.declined {
-            palette::FAINT
-        } else {
-            palette::SHIPPED_TEXT
-        };
-        let text = format!("{} — {}", c.id, c.outcome);
-        if ui
-            .add(
-                egui::Label::new(RichText::new(text).color(colour))
-                    .sense(Sense::click())
-                    .truncate(),
-            )
-            .on_hover_text(&c.title)
-            .on_hover_cursor(egui::CursorIcon::PointingHand)
-            .clicked()
-        {
-            actions.push(Action::Msg(Msg::Visit(Node::Item(c.id.clone()))));
+/// A bordered panel: a heading strip, the contents, and a muted footnote.
+fn panel(ui: &mut egui::Ui, width: f32, heading: &str, footnote: &str, add: impl FnOnce(&mut egui::Ui)) {
+    egui::Frame::new()
+        .stroke(Stroke::new(1.0, Color32::from_rgb(0xe6, 0xe5, 0xe0)))
+        .corner_radius(4)
+        .show(ui, |ui| {
+            ui.set_width(width);
+            ui.spacing_mut().item_spacing.y = 4.0;
+            egui::Frame::new()
+                .fill(palette::HEAD)
+                .inner_margin(egui::Margin::symmetric(10, 6))
+                .show(ui, |ui| {
+                    ui.set_width(width - 20.0);
+                    ui.label(RichText::new(heading).size(13.0).color(palette::TEXT).strong());
+                });
+            egui::Frame::new()
+                .inner_margin(egui::Margin::symmetric(10, 6))
+                .show(ui, |ui| {
+                    ui.set_width(width - 20.0);
+                    add(ui);
+                    ui.add_space(4.0);
+                    ui.label(RichText::new(footnote).size(11.5).color(palette::MUTED));
+                });
+        });
+}
+
+/// A line of a panel: the id as a link, then the detail.
+fn panel_line(
+    ui: &mut egui::Ui,
+    prefix: &str,
+    id: &str,
+    detail: &str,
+    detail_colour: Color32,
+    struck: bool,
+    actions: &mut Vec<Action>,
+) {
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = 0.0;
+        if !prefix.is_empty() {
+            ui.label(RichText::new(prefix).color(palette::MUTED));
         }
+        let mut text = RichText::new(id);
+        if struck {
+            text = text.strikethrough();
+        }
+        if ui.link(text).clicked() {
+            actions.push(Action::Msg(Msg::Visit(Node::Item(id.to_string()))));
+        }
+        if !detail.is_empty() {
+            ui.label(RichText::new(format!(" · {detail}")).color(detail_colour));
+        }
+    });
+}
+
+/// One of the panels, drawn when its row comes.
+type Part<'a> = Box<dyn FnOnce(&mut egui::Ui, &mut Vec<Action>) + 'a>;
+
+/// Still to land, Closed and Waits on, side by side while each gets 300px.
+fn panels(ui: &mut egui::Ui, page: &MilestonePage, actions: &mut Vec<Action>) {
+    let m = &page.summary.id;
+    let gap = 16.0;
+    let available = ui.available_width();
+    let across = ((available + gap) / (300.0 + gap)).floor().clamp(1.0, 3.0) as usize;
+    let width = (available - gap * (across - 1) as f32) / across as f32;
+    let mut parts: Vec<Part> = Vec::new();
+    parts.push(Box::new(|ui, actions| {
+        panel(
+            ui,
+            width,
+            &format!("Still to land: {}", page.still.len()),
+            "In the order they can land: dependencies first, then queue order.",
+            |ui| {
+                if page.still.is_empty() {
+                    ui.label(RichText::new("Nothing: every item due for it has closed.").color(palette::FAINT));
+                }
+                for (n, (landing, detail)) in page.still.iter().enumerate() {
+                    let Landing::Item { id, .. } = landing else { continue };
+                    panel_line(
+                        ui,
+                        &format!("{}. ", n + 1),
+                        id,
+                        &detail.join(" · "),
+                        palette::MUTED,
+                        false,
+                        actions,
+                    );
+                }
+            },
+        )
+    }));
+    parts.push(Box::new(|ui, actions| {
+        panel(
+            ui,
+            width,
+            &format!("Closed for {m}: {}", page.closed.len()),
+            "From the archive and done.md. Declined items count as closed, in grey, never as shipped.",
+            |ui| {
+                if page.closed.is_empty() {
+                    ui.label(RichText::new("Nothing closed yet.").color(palette::FAINT));
+                }
+                for c in &page.closed {
+                    let mut detail = c.outcome.clone();
+                    if let Some(date) = &c.closed {
+                        detail.push_str(&format!(" · {date}"));
+                    }
+                    let colour = if c.declined {
+                        palette::MUTED
+                    } else {
+                        palette::SHIPPED_TEXT
+                    };
+                    panel_line(ui, "", &c.id, &detail, colour, c.declined, actions);
+                }
+            },
+        )
+    }));
+    parts.push(Box::new(|ui, actions| {
+        panel(
+            ui,
+            width,
+            &format!("Waits on {m}: {}", page.waiting.len()),
+            "Items whose depends_on names the milestone.",
+            |ui| {
+                if page.waiting.is_empty() {
+                    ui.label(RichText::new("Nothing waits on it.").color(palette::FAINT));
+                }
+                for w in &page.waiting {
+                    panel_line(ui, "", &w.id, &w.detail, palette::MUTED, false, actions);
+                }
+            },
+        )
+    }));
+    let mut parts = parts.into_iter();
+    loop {
+        let row: Vec<_> = parts.by_ref().take(across).collect();
+        if row.is_empty() {
+            break;
+        }
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = gap;
+            for part in row {
+                part(ui, actions);
+            }
+        });
+        ui.add_space(gap);
     }
 }
 
