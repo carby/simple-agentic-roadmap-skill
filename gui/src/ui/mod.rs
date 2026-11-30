@@ -3,6 +3,7 @@
 
 mod graph;
 mod gutter;
+mod item;
 pub mod palette;
 mod queue;
 
@@ -64,6 +65,14 @@ pub struct UiState {
     /// The graph's centre and columns as last drawn; a change re-centres
     /// its scroll.
     pub graph_shape: String,
+    /// Each history entry's scroll offset, by entry id.
+    pub scroll: std::collections::HashMap<u64, f32>,
+    /// The entry drawn last frame; a change restores the new one's scroll.
+    pub shown_entry: Option<u64>,
+    /// The offset to apply this frame, once.
+    pub restore: Option<f32>,
+    /// egui_commonmark's cache for the item page's text.
+    pub markdown: egui_commonmark::CommonMarkCache,
 }
 
 pub struct Context<'a> {
@@ -76,9 +85,26 @@ pub fn draw(ui: &mut egui::Ui, state: &State, view: &mut UiState, cx: &Context) 
     if ui.input(|i| i.key_pressed(egui::Key::F5)) {
         actions.push(Action::Msg(Msg::Reload));
     }
+    // Back, forward and the next item first, before any arrow handler.
+    if view.open_path.is_none() {
+        item::keys(ui.ctx(), state, &mut actions);
+    }
     match state.view {
         View::Queue => queue::keys(ui.ctx(), state, view, &mut actions),
-        View::Graph(_) => graph::keys(ui.ctx(), state, view, &mut actions),
+        View::Item(_) | View::Graph(_) => graph::keys(ui.ctx(), state, view, &mut actions),
+    }
+    // A new entry: restore its scroll, or start at the top.
+    let entry = state.entry();
+    if view.shown_entry != Some(entry) {
+        view.shown_entry = Some(entry);
+        view.restore = view.scroll.get(&entry).copied();
+        if state.view == View::Queue {
+            // A queue entry seen before keeps its place; a fresh one
+            // scrolls to its selection.
+            view.reveal = view.restore.is_none();
+        } else if view.restore.is_none() {
+            view.restore = Some(0.0);
+        }
     }
     let q = state.queue();
 
@@ -98,11 +124,29 @@ pub fn draw(ui: &mut egui::Ui, state: &State, view: &mut UiState, cx: &Context) 
                 }
                 let item = state.selected_item().map(|i| i.id.clone());
                 if ui
-                    .add_enabled(item.is_some(), egui::Button::new("Open graph").shortcut_text("Enter"))
+                    .add_enabled(
+                        item.is_some() && state.view == View::Queue,
+                        egui::Button::new("Open item").shortcut_text("Enter"),
+                    )
                     .clicked()
                     && let Some(id) = item
                 {
-                    actions.push(Action::Msg(Msg::Centre(Node::Item(id))));
+                    actions.push(Action::Msg(Msg::Visit(Node::Item(id))));
+                }
+                if ui
+                    .add_enabled(state.at > 0, egui::Button::new("Back").shortcut_text("Alt+←"))
+                    .clicked()
+                {
+                    actions.push(Action::Msg(Msg::Back));
+                }
+                if ui
+                    .add_enabled(
+                        state.at + 1 < state.history.len(),
+                        egui::Button::new("Forward").shortcut_text("Alt+→"),
+                    )
+                    .clicked()
+                {
+                    actions.push(Action::Msg(Msg::Forward));
                 }
                 if ui.add(egui::Button::new("Find").shortcut_text("/")).clicked() {
                     view.find_focus = true;
@@ -145,6 +189,19 @@ pub fn draw(ui: &mut egui::Ui, state: &State, view: &mut UiState, cx: &Context) 
             egui::Panel::top("filter").show(ui, |ui| queue::filter_bar(ui, &q, &mut actions));
         }
     }
+    let page_shows = state.roadmap.is_some() && state.snapshot.is_some() && state.view != View::Queue;
+    if page_shows {
+        egui::Panel::top("page-toolbar").show(ui, |ui| item::toolbar(ui, state, &mut actions));
+        if let Some(page) = state.page() {
+            egui::Panel::top("page-header")
+                .frame(
+                    egui::Frame::new()
+                        .fill(palette::PAPER)
+                        .inner_margin(egui::Margin::symmetric(16, 4)),
+                )
+                .show(ui, |ui| item::header(ui, &page));
+        }
+    }
 
     if let Some(path) = &state.not_a_roadmap {
         banner(ui, "not-a-roadmap", &format!("No roadmap in {}", path.display()), None);
@@ -162,6 +219,7 @@ pub fn draw(ui: &mut egui::Ui, state: &State, view: &mut UiState, cx: &Context) 
             } else if state.snapshot.is_some() {
                 match state.view {
                     View::Queue => queue::table(ui, state, &q, view, &mut actions),
+                    View::Item(_) => item::page(ui, state, view, &mut actions),
                     View::Graph(_) => graph::page(ui, state, view, &mut actions),
                 }
             } else if state.load != Load::Idle {
@@ -189,7 +247,7 @@ pub fn draw(ui: &mut egui::Ui, state: &State, view: &mut UiState, cx: &Context) 
     queue::picker(ui.ctx(), state, view, &mut actions);
     // A new centre takes the focus, so the arrows work at once.
     for action in &actions {
-        if let Action::Msg(Msg::Centre(node)) = action {
+        if let Action::Msg(Msg::Visit(node)) = action {
             view.graph_focus = Some(node.key());
         }
     }
@@ -382,6 +440,8 @@ mod tests {
             include_str!("../state.rs"),
             include_str!("../graph.rs"),
             include_str!("graph.rs"),
+            include_str!("../page.rs"),
+            include_str!("item.rs"),
         ];
         let mut missing = std::collections::BTreeSet::new();
         for source in sources {

@@ -24,7 +24,7 @@ const PAD: f32 = 10.0;
 /// The page's own keys, read before anything draws. The arrows and Enter
 /// belong to the focused card, in `graph_view`.
 pub fn keys(ctx: &egui::Context, state: &State, view: &UiState, actions: &mut Vec<Action>) {
-    if view.open_path.is_some() || !matches!(state.view, View::Graph(_)) || ctx.text_edit_focused() {
+    if view.open_path.is_some() || state.view == View::Queue || ctx.text_edit_focused() {
         return;
     }
     let pressed = |key: Key| ctx.input_mut(|i| i.consume_key(Modifiers::NONE, key));
@@ -130,7 +130,8 @@ pub fn graph_view(
         g.height() + 2.0 * MARGIN,
     );
     let shape_key = format!("{}:{min}:{max}", centre.id());
-    let mut area = ScrollArea::both()
+    // Sideways only, so the page's own scroll keeps the mouse wheel.
+    let mut area = ScrollArea::horizontal()
         .id_salt("graph")
         .auto_shrink([false, true])
         .max_height(ui.available_height() - 28.0);
@@ -285,7 +286,7 @@ fn draw_card(
 
     if response.clicked() {
         let msg = match &card.kind {
-            Kind::Item { .. } | Kind::Milestone(_) if index != g.centre => card.node.clone().map(Msg::Centre),
+            Kind::Item { .. } | Kind::Milestone(_) if index != g.centre => card.node.clone().map(Msg::Visit),
             Kind::Done { .. } => Some(Msg::ToggleDone),
             Kind::More { .. } => Some(Msg::ShowColumn(card.column)),
             Kind::Further { up, .. } => Some(levels(*up, 1)),
@@ -484,7 +485,7 @@ fn paint_card(p: &Painter, card: &Card, rect: Rect, is_centre: bool, milestone_c
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use std::path::Path;
 
     use egui_kittest::Harness;
@@ -513,6 +514,15 @@ mod tests {
             vec![],
             vec![],
         );
+        window_with(snapshot, "x", [1400.0, 800.0])
+    }
+
+    /// The whole window on `snapshot`, with `selected` selected.
+    pub fn window_with(
+        snapshot: crate::snapshot::Snapshot,
+        selected: &str,
+        size: [f32; 2],
+    ) -> Harness<'static, (State, UiState)> {
         let (mut state, _) = State::new(Some("/r/roadmap".into()));
         state.update(Msg::LoadDone {
             generation: 1,
@@ -520,8 +530,8 @@ mod tests {
             at: "12:00:00".into(),
         });
         state.today = today();
-        state.update(Msg::Select(Some("x".into())));
-        let mut harness = Harness::builder().with_size([1400.0, 800.0]).build_ui_state(
+        state.update(Msg::Select(Some(selected.into())));
+        let mut harness = Harness::builder().with_size(size).build_ui_state(
             |ui, (state, view): &mut (State, UiState)| {
                 let cx = Context {
                     start: Path::new("/r"),
@@ -535,16 +545,18 @@ mod tests {
             },
             (state, UiState::default()),
         );
+        // The app's fonts, as App::new sets them.
+        harness.ctx.set_fonts(super::super::fonts());
         harness.run();
         harness
     }
 
-    fn press(harness: &mut Harness<'static, (State, UiState)>, key: Key) {
+    pub fn press(harness: &mut Harness<'static, (State, UiState)>, key: Key) {
         harness.key_press(key);
         harness.run();
     }
 
-    fn focused(harness: &Harness<'static, (State, UiState)>) -> String {
+    pub fn focused(harness: &Harness<'static, (State, UiState)>) -> String {
         let nodes: Vec<A11y> = harness.query_all_by_role(egui::accesskit::Role::Button).collect();
         let labels: Vec<String> = nodes
             .iter()
@@ -558,7 +570,7 @@ mod tests {
     fn enter_on_a_queue_row_opens_its_graph_with_the_focus_on_it() {
         let mut h = window();
         press(&mut h, Key::Enter);
-        assert_eq!(h.state().0.view, View::Graph(Node::Item("x".into())));
+        assert_eq!(h.state().0.view, View::Item("x".into()));
         assert_eq!(focused(&h), "waiting, x, X, the centre");
     }
 
@@ -606,10 +618,35 @@ mod tests {
         press(&mut h, Key::Enter);
         press(&mut h, Key::ArrowRight);
         press(&mut h, Key::Enter);
-        assert_eq!(h.state().0.view, View::Graph(Node::Item("y".into())));
+        assert_eq!(h.state().0.view, View::Item("y".into()));
         assert_eq!(focused(&h), "waiting, y, Y, the centre");
         press(&mut h, Key::Escape);
+        assert_eq!(h.state().0.view, View::Item("x".into()), "Esc goes back a page");
+        press(&mut h, Key::Escape);
         assert_eq!(h.state().0.view, View::Queue);
+    }
+
+    #[test]
+    fn alt_arrows_go_back_and_forward_even_with_a_card_focused() {
+        let mut h = window();
+        press(&mut h, Key::Enter);
+        press(&mut h, Key::ArrowRight);
+        press(&mut h, Key::Enter);
+        assert_eq!(focused(&h), "waiting, y, Y, the centre");
+        h.key_press_modifiers(egui::Modifiers::ALT, Key::ArrowLeft);
+        h.run();
+        assert_eq!(h.state().0.view, View::Item("x".into()));
+        h.key_press_modifiers(egui::Modifiers::ALT, Key::ArrowLeft);
+        h.run();
+        assert_eq!(h.state().0.view, View::Queue);
+        assert_eq!(
+            h.state().0.options.collapsed.len(),
+            0,
+            "the queue didn't collapse a bucket"
+        );
+        h.key_press_modifiers(egui::Modifiers::ALT, Key::ArrowRight);
+        h.run();
+        assert_eq!(h.state().0.view, View::Item("x".into()));
     }
 
     #[test]

@@ -113,7 +113,7 @@ pub enum Problem {
         stderr: Option<String>,
     },
     /// A document with a schema this GUI doesn't read.
-    UnsupportedSchema { schema: Value, raw: RawOutput },
+    UnsupportedSchema { schema: Box<Value>, raw: RawOutput },
     /// stdout isn't one JSON document: a CLI from before the schema, npx
     /// without the package, or a crash before any output.
     NoJson { raw: RawOutput },
@@ -229,7 +229,10 @@ pub fn document(raw: RawOutput, timeout: Duration) -> Result<Value, Problem> {
         return Err(Problem::NoJson { raw });
     };
     if schema.as_i64() != Some(SCHEMA) {
-        return Err(Problem::UnsupportedSchema { schema, raw });
+        return Err(Problem::UnsupportedSchema {
+            schema: Box::new(schema),
+            raw,
+        });
     }
     if doc.get("ok") == Some(&Value::Bool(true)) {
         return Ok(doc);
@@ -340,7 +343,7 @@ mod tests {
     #[test]
     fn another_schema_is_unsupported() {
         let problem = answer(r#"echo '{"schema": 2, "ok": true}'"#).unwrap_err();
-        assert!(matches!(problem, Problem::UnsupportedSchema { schema, .. } if schema == 2));
+        assert!(matches!(problem, Problem::UnsupportedSchema { schema, .. } if *schema == 2));
     }
 
     #[test]

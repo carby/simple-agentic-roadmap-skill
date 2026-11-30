@@ -9,6 +9,7 @@ use jiff::civil::Date;
 
 use crate::cli::Problem;
 use crate::graph::{self, Graph, Node, Opts};
+use crate::page::{self, ItemPage};
 use crate::queue::{self, FOLD, Options, Queue, Reveal, RowKind};
 use crate::snapshot::Snapshot;
 
@@ -20,12 +21,25 @@ pub enum Load {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum View {
-    /// The Queue tab (Ctrl+1). gui-milestones adds the Milestones tab, and
-    /// the detail pages add history.
+    /// The Queue tab (Ctrl+1). gui-milestones adds the Milestones tab.
     Queue,
-    /// The dependency graph around an item or a milestone. gui-item-page
-    /// and gui-milestones build their pages around it.
+    /// An item's page.
+    Item(String),
+    /// The dependency graph around a milestone, until gui-milestones gives
+    /// milestones a page of their own.
     Graph(Node),
+}
+
+/// One step of the history: a view, and how it was left.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Entry {
+    /// Never reused, so the drawing can keep a scroll position per entry.
+    pub id: u64,
+    pub view: View,
+    /// The graph's levels and folds, as they were opened on this page.
+    pub graph: Opts,
+    /// The queue's selection, on a queue entry.
+    pub selected: Option<String>,
 }
 
 /// A move of the selection through the queue's rows.
@@ -66,8 +80,15 @@ pub struct State {
     pub changed_files: BTreeSet<String>,
     /// Today, for "late" and "changed N d ago"; the app sets it.
     pub today: Date,
-    /// How the graph page is opened up; reset on each new centre.
+    /// How the graph on this page is opened up.
     pub graph: Opts,
+    /// One history for every page; `history[at]` is the one showing, and
+    /// `view`, `graph` and (on the queue) `selected` are its live values.
+    pub history: Vec<Entry>,
+    pub at: usize,
+    next_entry: u64,
+    /// The item page shows its frontmatter as written.
+    pub raw_frontmatter: bool,
     /// G: the graph drawn as one line. Kept from page to page.
     pub graph_collapsed: bool,
 }
@@ -104,11 +125,25 @@ pub enum Msg {
     /// Open find (Some) with its text, or close it (None).
     Find(Option<String>),
     FindNext,
-    /// Esc: close find, then the picker, then clear the filter; on the
-    /// graph page, go back to the queue.
+    /// Esc: on the queue, close find, then the picker, then clear the
+    /// filter. On a page, close the raw view, then go back.
     Escape,
-    /// Open the graph around a node: Enter on a queue row, or a card.
-    Centre(Node),
+    /// Open a node's page: Enter on a queue row, a graph card, a link, or a
+    /// line of Still to land. It pushes a history entry.
+    Visit(Node),
+    /// Alt+← and Alt+→.
+    Back,
+    Forward,
+    /// Jump to a history entry from the breadcrumb, dropping the forward
+    /// history.
+    Crumb(usize),
+    /// Ctrl+↓ and Ctrl+↑: the next or previous item in the queue, in place
+    /// of this page.
+    Step(i32),
+    /// L: show this page's item in the queue.
+    ShowInQueue,
+    /// The frontmatter as written, or as rows.
+    ToggleRaw,
     /// Add (+1) or take away (-1) a level on each side.
     Levels {
         up: i32,
@@ -154,6 +189,15 @@ impl State {
             today: Date::constant(2026, 1, 1),
             graph: Opts::default(),
             graph_collapsed: false,
+            history: vec![Entry {
+                id: 0,
+                view: View::Queue,
+                graph: Opts::default(),
+                selected: None,
+            }],
+            at: 0,
+            next_entry: 1,
+            raw_frontmatter: false,
         };
         let effects = match roadmap {
             Some(dir) => state.open(dir),
@@ -204,7 +248,10 @@ impl State {
                 vec![]
             }
             Msg::Show(view) => {
-                self.view = view;
+                // Ctrl+1 pushes the overview as a new entry.
+                if self.view != view {
+                    self.push(view);
+                }
                 vec![]
             }
             Msg::Move(step) => {
@@ -303,21 +350,61 @@ impl State {
                 }
                 vec![]
             }
-            Msg::Escape if matches!(self.view, View::Graph(_)) => {
-                self.view = View::Queue;
+            Msg::Escape if self.view != View::Queue => {
+                if self.raw_frontmatter && matches!(self.view, View::Item(_)) {
+                    self.raw_frontmatter = false;
+                } else if self.at > 0 {
+                    self.go(self.at - 1, false);
+                }
                 vec![]
             }
-            Msg::Centre(node) => {
-                if let Node::Item(id) = &node
-                    && before.position(id).is_some()
-                {
-                    self.selected = Some(id.clone());
-                }
-                self.graph = Opts {
-                    done_unfolded: self.options.show_archived,
-                    ..Opts::default()
+            Msg::Visit(node) => {
+                let view = match node {
+                    Node::Item(id) => View::Item(id),
+                    m @ Node::Milestone(_) => View::Graph(m),
                 };
-                self.view = View::Graph(node);
+                if view != self.view {
+                    self.push(view);
+                }
+                vec![]
+            }
+            Msg::Back => {
+                if self.at > 0 {
+                    self.go(self.at - 1, false);
+                }
+                vec![]
+            }
+            Msg::Forward => {
+                if self.at + 1 < self.history.len() {
+                    self.go(self.at + 1, false);
+                }
+                vec![]
+            }
+            Msg::Crumb(index) => {
+                if index < self.history.len() && index != self.at {
+                    self.go(index, true);
+                }
+                vec![]
+            }
+            Msg::Step(by) => {
+                if let View::Item(id) = &self.view {
+                    let (prev, next, _) = page::neighbours(&before.rows, id);
+                    if let Some(to) = if by < 0 { prev } else { next } {
+                        self.replace(View::Item(to));
+                    }
+                }
+                vec![]
+            }
+            Msg::ShowInQueue => {
+                if let View::Item(id) = self.view.clone() {
+                    self.reveal(&id);
+                    self.push(View::Queue);
+                    self.selected = Some(id);
+                }
+                vec![]
+            }
+            Msg::ToggleRaw => {
+                self.raw_frontmatter = !self.raw_frontmatter;
                 vec![]
             }
             Msg::Levels { up, down } => {
@@ -360,13 +447,124 @@ impl State {
         }
     }
 
-    /// The graph the page shows; None off the graph page, before a load,
-    /// or when its centre has gone from the roadmap.
+    /// The node the page is about; None on the queue.
+    pub fn centre(&self) -> Option<Node> {
+        match &self.view {
+            View::Queue => None,
+            View::Item(id) => Some(Node::Item(id.clone())),
+            View::Graph(node) => Some(node.clone()),
+        }
+    }
+
+    /// The graph the page shows; None on the queue, before a load, or when
+    /// its centre has gone from the roadmap.
     pub fn graph(&self) -> Option<Graph> {
-        let (View::Graph(centre), Some(snapshot)) = (&self.view, &self.snapshot) else {
+        let (Some(centre), Some(snapshot)) = (self.centre(), &self.snapshot) else {
             return None;
         };
-        graph::exists(snapshot, centre).then(|| graph::build(snapshot, centre, &self.graph, self.today))
+        graph::exists(snapshot, &centre).then(|| graph::build(snapshot, &centre, &self.graph, self.today))
+    }
+
+    /// The item page; None off an item page, or when its item is gone.
+    pub fn page(&self) -> Option<ItemPage> {
+        let (View::Item(id), Some(snapshot)) = (&self.view, &self.snapshot) else {
+            return None;
+        };
+        page::build(snapshot, id, self.today)
+    }
+
+    /// The entry showing, for what the drawing keeps per entry.
+    pub fn entry(&self) -> u64 {
+        self.history[self.at].id
+    }
+
+    /// Write the live values back into the entry showing.
+    fn save(&mut self) {
+        let entry = &mut self.history[self.at];
+        entry.view = self.view.clone();
+        entry.graph = self.graph.clone();
+        entry.selected = (self.view == View::Queue).then(|| self.selected.clone()).flatten();
+    }
+
+    fn fresh(&mut self, view: View) -> Entry {
+        let id = self.next_entry;
+        self.next_entry += 1;
+        Entry {
+            id,
+            selected: None,
+            graph: Opts {
+                done_unfolded: self.options.show_archived,
+                ..Opts::default()
+            },
+            view,
+        }
+    }
+
+    fn show(&mut self, entry: Entry) {
+        self.view = entry.view.clone();
+        self.graph = entry.graph.clone();
+        if let View::Item(id) = &entry.view
+            && self.queue().position(id).is_some()
+        {
+            // The queue follows the pages you walk through.
+            self.selected = Some(id.clone());
+        }
+        if entry.selected.is_some() {
+            self.selected = entry.selected.clone();
+        }
+    }
+
+    /// A new entry after this one, dropping the forward history.
+    fn push(&mut self, view: View) {
+        self.save();
+        self.history.truncate(self.at + 1);
+        let entry = self.fresh(view);
+        self.history.push(entry.clone());
+        self.at = self.history.len() - 1;
+        self.show(entry);
+    }
+
+    /// A new entry in place of this one.
+    fn replace(&mut self, view: View) {
+        let entry = self.fresh(view);
+        self.history[self.at] = entry.clone();
+        self.show(entry);
+    }
+
+    /// Move to entry `index`; `drop_forward` drops what comes after it.
+    fn go(&mut self, index: usize, drop_forward: bool) {
+        self.save();
+        self.at = index;
+        if drop_forward {
+            self.history.truncate(index + 1);
+        }
+        let entry = self.history[index].clone();
+        self.show(entry);
+    }
+
+    /// Open whatever hides `id` in the queue: its bucket, Show archived and
+    /// the fold, and a filter that leaves it out.
+    fn reveal(&mut self, id: &str) {
+        let Some(item) = self.snapshot.as_ref().and_then(|s| page::find(s, id)).cloned() else {
+            return;
+        };
+        if item.archived {
+            self.options.show_archived = true;
+            self.options.collapsed.remove(queue::ARCHIVED);
+            if self.queue().position(id).is_none() {
+                self.options.archived_unfolded = true;
+            }
+        } else {
+            let bucket = match item.bucket() {
+                b @ ("now" | "next" | "later") => b.to_string(),
+                _ => queue::OTHER.to_string(),
+            };
+            self.options.collapsed.remove(&bucket);
+        }
+        // Find only highlights, so it never hides a row; a filter can.
+        if self.queue().position(id).is_none() {
+            self.options.filter = None;
+        }
     }
 
     /// The selected item, open or archived.
@@ -725,40 +923,138 @@ mod tests {
         assert!(items(&state).contains(&"old".to_string()));
     }
 
-    #[test]
-    fn the_graph_page_opens_on_a_node_and_esc_goes_back() {
-        let mut state = loaded(&["a", "b"]);
-        state.options.show_archived = true;
-        state.update(Msg::Centre(Node::Item("b".into())));
-        assert_eq!(state.view, View::Graph(Node::Item("b".into())));
-        assert_eq!(state.selected.as_deref(), Some("b"), "the queue follows the centre");
-        assert!(state.graph.done_unfolded, "Show archived sets the default");
-        assert_eq!(state.graph().unwrap().cards[0].key, "i:b");
-
-        state.update(Msg::Levels { up: 1, down: 0 });
-        state.update(Msg::Levels { up: 0, down: -1 });
-        assert_eq!((state.graph.up, state.graph.down), (2, 1), "never below one");
-        state.update(Msg::ShowColumn(-1));
-        state.update(Msg::Centre(Node::Item("a".into())));
-        assert_eq!(
-            (state.graph.up, state.graph.full.len()),
-            (1, 0),
-            "a new centre starts over"
-        );
-
-        state.update(Msg::CollapseGraph);
-        state.update(Msg::Escape);
-        assert_eq!(state.view, View::Queue);
-        assert!(state.graph_collapsed, "kept from page to page");
+    fn visit(state: &mut State, id: &str) {
+        state.update(Msg::Visit(Node::Item(id.into())));
     }
 
     #[test]
-    fn a_centre_gone_after_a_reload_draws_no_graph() {
+    fn a_visit_pushes_a_page_and_back_and_forward_walk_the_history() {
+        let mut state = loaded(&["a", "b", "c"]);
+        state.options.show_archived = true;
+        visit(&mut state, "b");
+        assert_eq!(state.view, View::Item("b".into()));
+        assert_eq!(state.selected.as_deref(), Some("b"), "the queue follows the page");
+        assert!(state.graph.done_unfolded, "Show archived sets the default");
+        assert_eq!(state.graph().unwrap().cards[0].key, "i:b");
+        assert_eq!(state.page().unwrap().id, "b");
+
+        state.update(Msg::Levels { up: 1, down: 0 });
+        visit(&mut state, "c");
+        assert_eq!(state.graph.up, 1, "a new page starts at one level");
+        state.update(Msg::Back);
+        assert_eq!(state.view, View::Item("b".into()));
+        assert_eq!(state.graph.up, 2, "the entry keeps the levels it was left with");
+        state.update(Msg::Forward);
+        assert_eq!(state.view, View::Item("c".into()));
+        state.update(Msg::Forward);
+        assert_eq!(state.view, View::Item("c".into()), "nothing ahead");
+
+        // A visit from the middle drops what was ahead.
+        state.update(Msg::Back);
+        visit(&mut state, "a");
+        assert_eq!(state.history.len(), 3);
+        state.update(Msg::Forward);
+        assert_eq!(state.view, View::Item("a".into()));
+        let ids: Vec<u64> = state.history.iter().map(|e| e.id).collect();
+        assert_eq!(ids, [0, 1, 3], "entry ids are never reused");
+    }
+
+    #[test]
+    fn back_to_the_queue_restores_its_selection() {
+        let mut state = loaded(&["a", "b", "c"]);
+        state.update(Msg::Select(Some("c".into())));
+        visit(&mut state, "a");
+        assert_eq!(state.selected.as_deref(), Some("a"));
+        state.update(Msg::Back);
+        assert_eq!(state.view, View::Queue);
+        assert_eq!(state.selected.as_deref(), Some("c"));
+    }
+
+    #[test]
+    fn step_replaces_the_page_with_the_next_item_in_the_queue() {
+        let mut state = loaded(&["a", "b", "c"]);
+        visit(&mut state, "b");
+        state.update(Msg::Step(1));
+        assert_eq!(state.view, View::Item("c".into()));
+        state.update(Msg::Step(1));
+        assert_eq!(state.view, View::Item("c".into()), "the last stays");
+        assert_eq!(state.history.len(), 2, "replaced, not pushed");
+        state.update(Msg::Step(-1));
+        state.update(Msg::Step(-1));
+        assert_eq!(state.view, View::Item("a".into()));
+    }
+
+    #[test]
+    fn a_crumb_jumps_back_and_drops_the_forward_history() {
+        let mut state = loaded(&["a", "b", "c"]);
+        visit(&mut state, "a");
+        visit(&mut state, "b");
+        visit(&mut state, "c");
+        state.update(Msg::Crumb(1));
+        assert_eq!(state.view, View::Item("a".into()));
+        assert_eq!(state.history.len(), 2);
+        state.update(Msg::Show(View::Queue));
+        assert_eq!((state.at, state.history.len()), (2, 3), "Ctrl+1 pushes the queue");
+    }
+
+    #[test]
+    fn l_shows_the_item_in_the_queue_past_whatever_hides_it() {
         let mut state = loaded(&["a", "b"]);
-        state.update(Msg::Centre(Node::Item("b".into())));
+        let snapshot = state.snapshot.as_mut().unwrap();
+        snapshot.archived = vec![crate::queue::tests::closed("old", "shipped", &[], &[])];
+        snapshot.items[0].due = vec!["m".into()];
+        state.options.filter = Some("m".into());
+        state.options.collapsed.insert("now".into());
+        visit(&mut state, "b");
+        state.update(Msg::ShowInQueue);
+        assert_eq!(state.view, View::Queue);
+        assert_eq!(state.selected.as_deref(), Some("b"));
+        assert_eq!(state.options.filter, None, "the filter hid it");
+        assert!(state.queue().position("b").is_some());
+
+        visit(&mut state, "old");
+        state.update(Msg::ShowInQueue);
+        assert!(state.options.show_archived && state.options.archived_unfolded);
+        assert_eq!(state.selected.as_deref(), Some("old"));
+    }
+
+    #[test]
+    fn esc_closes_the_raw_view_then_goes_back_but_never_from_the_queue() {
+        let mut state = loaded(&["a", "b"]);
+        visit(&mut state, "a");
+        visit(&mut state, "b");
+        state.update(Msg::ToggleRaw);
+        state.update(Msg::Escape);
+        assert!(!state.raw_frontmatter);
+        assert_eq!(state.view, View::Item("b".into()));
+        state.update(Msg::Escape);
+        assert_eq!(state.view, View::Item("a".into()));
+        state.update(Msg::Escape);
+        assert_eq!(state.view, View::Queue);
+        state.update(Msg::Forward);
+        state.update(Msg::Show(View::Queue));
+        state.update(Msg::Escape);
+        assert_eq!(state.view, View::Queue, "Esc on an overview goes nowhere");
+    }
+
+    #[test]
+    fn a_page_whose_item_is_gone_after_a_reload_draws_nothing() {
+        let mut state = loaded(&["a", "b"]);
+        visit(&mut state, "b");
         state.update(Msg::Reload);
         done(&mut state, 2, Ok(snapshot(&["a"])));
-        assert_eq!(state.view, View::Graph(Node::Item("b".into())));
-        assert!(state.graph().is_none());
+        assert_eq!(state.view, View::Item("b".into()));
+        assert!(state.page().is_none() && state.graph().is_none());
+    }
+
+    #[test]
+    fn g_is_kept_from_page_to_page() {
+        let mut state = loaded(&["a", "b"]);
+        visit(&mut state, "a");
+        state.update(Msg::CollapseGraph);
+        visit(&mut state, "b");
+        assert!(state.graph_collapsed);
+        state.update(Msg::Levels { up: 0, down: -1 });
+        assert_eq!(state.graph.down, 1, "never below one");
     }
 }

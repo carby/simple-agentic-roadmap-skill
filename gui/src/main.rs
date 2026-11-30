@@ -7,6 +7,7 @@ mod cli;
 mod graph;
 mod lanes;
 mod locate;
+mod page;
 mod queue;
 mod snapshot;
 mod state;
