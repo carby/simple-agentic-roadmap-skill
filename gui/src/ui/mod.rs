@@ -1,6 +1,7 @@
 //! Drawing, and nothing else: every decision is in `state`, and every
 //! click comes back as an `Action` for the app to carry out.
 
+mod graph;
 mod gutter;
 pub mod palette;
 mod queue;
@@ -10,6 +11,7 @@ use std::path::Path;
 use eframe::egui::{self, Align2, Color32, RichText, ScrollArea, TextStyle};
 
 use crate::cli::{Problem, RawOutput};
+use crate::graph::Node;
 use crate::state::{Load, Msg, State, View};
 
 /// egui's default fonts, with the monospace font (Hack) as the last fallback
@@ -57,6 +59,11 @@ pub struct UiState {
     pub page_rows: i64,
     /// The row the milestone picker has highlighted.
     pub picker: usize,
+    /// The graph card to give focus to when it next draws, by key.
+    pub graph_focus: Option<String>,
+    /// The graph's centre and columns as last drawn; a change re-centres
+    /// its scroll.
+    pub graph_shape: String,
 }
 
 pub struct Context<'a> {
@@ -69,7 +76,10 @@ pub fn draw(ui: &mut egui::Ui, state: &State, view: &mut UiState, cx: &Context) 
     if ui.input(|i| i.key_pressed(egui::Key::F5)) {
         actions.push(Action::Msg(Msg::Reload));
     }
-    queue::keys(ui.ctx(), state, view, &mut actions);
+    match state.view {
+        View::Queue => queue::keys(ui.ctx(), state, view, &mut actions),
+        View::Graph(_) => graph::keys(ui.ctx(), state, view, &mut actions),
+    }
     let q = state.queue();
 
     egui::Panel::top("menu").show(ui, |ui| {
@@ -85,6 +95,14 @@ pub fn draw(ui: &mut egui::Ui, state: &State, view: &mut UiState, cx: &Context) 
             ui.menu_button("View", |ui| {
                 if ui.add(egui::Button::new("Queue").shortcut_text("Ctrl+1")).clicked() {
                     actions.push(Action::Msg(Msg::Show(View::Queue)));
+                }
+                let item = state.selected_item().map(|i| i.id.clone());
+                if ui
+                    .add_enabled(item.is_some(), egui::Button::new("Open graph").shortcut_text("Enter"))
+                    .clicked()
+                    && let Some(id) = item
+                {
+                    actions.push(Action::Msg(Msg::Centre(Node::Item(id))));
                 }
                 if ui.add(egui::Button::new("Find").shortcut_text("/")).clicked() {
                     view.find_focus = true;
@@ -113,7 +131,7 @@ pub fn draw(ui: &mut egui::Ui, state: &State, view: &mut UiState, cx: &Context) 
     });
 
     egui::Panel::bottom("status").show(ui, |ui| status_bar(ui, state, cx));
-    let queue_shows = state.roadmap.is_some() && state.snapshot.is_some();
+    let queue_shows = state.roadmap.is_some() && state.snapshot.is_some() && state.view == View::Queue;
     if queue_shows {
         egui::Panel::bottom("strip")
             .frame(
@@ -144,6 +162,7 @@ pub fn draw(ui: &mut egui::Ui, state: &State, view: &mut UiState, cx: &Context) 
             } else if state.snapshot.is_some() {
                 match state.view {
                     View::Queue => queue::table(ui, state, &q, view, &mut actions),
+                    View::Graph(_) => graph::page(ui, state, view, &mut actions),
                 }
             } else if state.load != Load::Idle {
                 ui.weak("Loading…");
@@ -168,6 +187,12 @@ pub fn draw(ui: &mut egui::Ui, state: &State, view: &mut UiState, cx: &Context) 
     }
 
     queue::picker(ui.ctx(), state, view, &mut actions);
+    // A new centre takes the focus, so the arrows work at once.
+    for action in &actions {
+        if let Action::Msg(Msg::Centre(node)) = action {
+            view.graph_focus = Some(node.key());
+        }
+    }
     if let Some(text) = &mut view.open_path {
         open_dialog(ui.ctx(), text, &mut actions);
     }
@@ -355,6 +380,8 @@ mod tests {
             include_str!("queue.rs"),
             include_str!("mod.rs"),
             include_str!("../state.rs"),
+            include_str!("../graph.rs"),
+            include_str!("graph.rs"),
         ];
         let mut missing = std::collections::BTreeSet::new();
         for source in sources {

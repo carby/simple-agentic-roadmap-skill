@@ -10,7 +10,8 @@ use eframe::egui::{
 };
 
 use super::{Action, UiState, gutter, palette};
-use crate::queue::{self, CHIPS, Chip, ChipKind, Glyph, ItemRow, Queue, RowKind, Tag, TagKind, Tone};
+use crate::graph::Node;
+use crate::queue::{self, CHIPS, Chip, ChipKind, ItemRow, Queue, RowKind, Tag, TagKind, Tone};
 use crate::state::{Msg, State, Step, View};
 
 pub const ROW: f32 = 24.0;
@@ -20,11 +21,16 @@ const CHIP_COLUMN: f32 = 196.0;
 const DATE: f32 = 92.0;
 const TITLE_MIN: f32 = 160.0;
 
-fn mono(size: f32) -> FontId {
+/// Enter or a double-click on an item: its graph.
+fn open_graph(id: &str, actions: &mut Vec<Action>) {
+    actions.push(Action::Msg(Msg::Centre(Node::Item(id.to_string()))));
+}
+
+pub(super) fn mono(size: f32) -> FontId {
     FontId::monospace(size)
 }
 
-fn body(size: f32) -> FontId {
+pub(super) fn body(size: f32) -> FontId {
     FontId::proportional(size)
 }
 
@@ -94,10 +100,16 @@ pub fn keys(ctx: &egui::Context, state: &State, view: &mut UiState, actions: &mu
     if pressed(Key::ArrowRight) {
         msg(Msg::Collapse(false), view);
     }
+    let selected = state.selected.as_deref();
+    let row = selected.is_some_and(|k| k.starts_with('§') || k == queue::FOLD);
     if (pressed(Key::Enter) || pressed(Key::Space))
-        && let Some(key) = state.selected.as_deref().filter(|k| k.starts_with('§'))
+        && let Some(key) = selected
     {
-        msg(Msg::Toggle(key.to_string()), view);
+        if row {
+            msg(Msg::Toggle(key.to_string()), view);
+        } else {
+            msg(Msg::Centre(Node::Item(key.to_string())), view);
+        }
     }
     let find = pressed(Key::Slash) || ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::F));
     if find {
@@ -216,11 +228,11 @@ pub fn picker(ctx: &egui::Context, state: &State, view: &mut UiState, actions: &
 }
 
 /// One line of text, cut with "…" at `max` points wide.
-fn line(p: &Painter, text: &str, font: FontId, colour: Color32, max: f32) -> Arc<Galley> {
+pub(super) fn line(p: &Painter, text: &str, font: FontId, colour: Color32, max: f32) -> Arc<Galley> {
     line_job(p, &[(text, TextFormat::simple(font, colour))], max)
 }
 
-fn line_job(p: &Painter, runs: &[(&str, TextFormat)], max: f32) -> Arc<Galley> {
+pub(super) fn line_job(p: &Painter, runs: &[(&str, TextFormat)], max: f32) -> Arc<Galley> {
     let mut job = LayoutJob::default();
     for (text, format) in runs {
         job.append(text, 0.0, format.clone());
@@ -233,14 +245,14 @@ fn line_job(p: &Painter, runs: &[(&str, TextFormat)], max: f32) -> Arc<Galley> {
 }
 
 /// Draw a galley vertically centred on `y`, starting at `x`; returns its width.
-fn put(p: &Painter, galley: Arc<Galley>, x: f32, y: f32) -> f32 {
+pub(super) fn put(p: &Painter, galley: Arc<Galley>, x: f32, y: f32) -> f32 {
     let w = galley.size().x;
     p.galley(pos2(x, y - galley.size().y / 2.0), galley, palette::TEXT);
     w
 }
 
 /// A small rounded tag or chip; returns its width.
-fn pill(
+pub(super) fn pill(
     p: &Painter,
     text: &str,
     x: f32,
@@ -279,7 +291,7 @@ fn pill_max(
     size.x
 }
 
-fn tag_colours(tag: &Tag) -> (Color32, Color32, Color32) {
+pub(super) fn tag_colours(tag: &Tag) -> (Color32, Color32, Color32) {
     match tag.kind {
         TagKind::Shipped => (palette::SHIPPED, palette::PAPER, palette::SHIPPED_TEXT),
         TagKind::Declined => (palette::LANE_GREY, palette::PAPER, palette::FAINT),
@@ -471,7 +483,7 @@ fn draw_row(
         }
         RowKind::Item(item) => {
             item_cells(&p, item, id_x, title_x, y, cols);
-            format!("{}, {}, {}", glyph_word(item.glyph), item.id, item.title)
+            format!("{}, {}, {}", item.glyph.word(), item.id, item.title)
         }
     };
     response.widget_info(|| WidgetInfo::selected(egui::Role::ListItem, true, selected, &label));
@@ -482,6 +494,9 @@ fn draw_row(
         }
     }
     if let RowKind::Item(item) = &row.kind {
+        if response.double_clicked() {
+            open_graph(&item.id, actions);
+        }
         response.on_hover_ui(|ui| hover(ui, state, item));
     }
     if selected {
@@ -492,17 +507,6 @@ fn draw_row(
             Stroke::new(2.0, palette::FOCUS),
             StrokeKind::Inside,
         );
-    }
-}
-
-fn glyph_word(glyph: Glyph) -> &'static str {
-    match glyph {
-        Glyph::Ready => "ready",
-        Glyph::Waiting => "waiting",
-        Glyph::Later => "later",
-        Glyph::Blocked => "blocked",
-        Glyph::Archived => "archived",
-        Glyph::Unknown => "unknown state",
     }
 }
 

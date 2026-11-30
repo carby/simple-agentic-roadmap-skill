@@ -8,6 +8,7 @@ use std::path::PathBuf;
 use jiff::civil::Date;
 
 use crate::cli::Problem;
+use crate::graph::{self, Graph, Node, Opts};
 use crate::queue::{self, FOLD, Options, Queue, Reveal, RowKind};
 use crate::snapshot::Snapshot;
 
@@ -17,11 +18,14 @@ pub enum Load {
     Running { generation: u64 },
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum View {
     /// The Queue tab (Ctrl+1). gui-milestones adds the Milestones tab, and
     /// the detail pages add history.
     Queue,
+    /// The dependency graph around an item or a milestone. gui-item-page
+    /// and gui-milestones build their pages around it.
+    Graph(Node),
 }
 
 /// A move of the selection through the queue's rows.
@@ -62,6 +66,10 @@ pub struct State {
     pub changed_files: BTreeSet<String>,
     /// Today, for "late" and "changed N d ago"; the app sets it.
     pub today: Date,
+    /// How the graph page is opened up; reset on each new centre.
+    pub graph: Opts,
+    /// G: the graph drawn as one line. Kept from page to page.
+    pub graph_collapsed: bool,
 }
 
 #[derive(Debug)]
@@ -96,8 +104,22 @@ pub enum Msg {
     /// Open find (Some) with its text, or close it (None).
     Find(Option<String>),
     FindNext,
-    /// Esc: close find, then the picker, then clear the filter.
+    /// Esc: close find, then the picker, then clear the filter; on the
+    /// graph page, go back to the queue.
     Escape,
+    /// Open the graph around a node: Enter on a queue row, or a card.
+    Centre(Node),
+    /// Add (+1) or take away (-1) a level on each side.
+    Levels {
+        up: i32,
+        down: i32,
+    },
+    /// Fold or unfold the closed upstream items.
+    ToggleDone,
+    /// Show every card in a column, past the cap.
+    ShowColumn(i32),
+    /// G: collapse the graph to one line, or expand it.
+    CollapseGraph,
 }
 
 /// What `update` asks the app to do. There is deliberately no effect that
@@ -130,6 +152,8 @@ impl State {
             picking: false,
             changed_files: BTreeSet::new(),
             today: Date::constant(2026, 1, 1),
+            graph: Opts::default(),
+            graph_collapsed: false,
         };
         let effects = match roadmap {
             Some(dir) => state.open(dir),
@@ -279,6 +303,41 @@ impl State {
                 }
                 vec![]
             }
+            Msg::Escape if matches!(self.view, View::Graph(_)) => {
+                self.view = View::Queue;
+                vec![]
+            }
+            Msg::Centre(node) => {
+                if let Node::Item(id) = &node
+                    && before.position(id).is_some()
+                {
+                    self.selected = Some(id.clone());
+                }
+                self.graph = Opts {
+                    done_unfolded: self.options.show_archived,
+                    ..Opts::default()
+                };
+                self.view = View::Graph(node);
+                vec![]
+            }
+            Msg::Levels { up, down } => {
+                let add = |n: usize, d: i32| n.saturating_add_signed(d as isize).max(1);
+                self.graph.up = add(self.graph.up, up);
+                self.graph.down = add(self.graph.down, down);
+                vec![]
+            }
+            Msg::ToggleDone => {
+                self.graph.done_unfolded = !self.graph.done_unfolded;
+                vec![]
+            }
+            Msg::ShowColumn(column) => {
+                self.graph.full.insert(column);
+                vec![]
+            }
+            Msg::CollapseGraph => {
+                self.graph_collapsed = !self.graph_collapsed;
+                vec![]
+            }
             Msg::Escape => {
                 if self.picking {
                     self.picking = false;
@@ -299,6 +358,15 @@ impl State {
             Some(snapshot) => queue::build(snapshot, &self.options, &self.changed_files, self.today),
             None => Queue::default(),
         }
+    }
+
+    /// The graph the page shows; None off the graph page, before a load,
+    /// or when its centre has gone from the roadmap.
+    pub fn graph(&self) -> Option<Graph> {
+        let (View::Graph(centre), Some(snapshot)) = (&self.view, &self.snapshot) else {
+            return None;
+        };
+        graph::exists(snapshot, centre).then(|| graph::build(snapshot, centre, &self.graph, self.today))
     }
 
     /// The selected item, open or archived.
@@ -655,5 +723,42 @@ mod tests {
         assert!(state.options.show_archived);
         state.update(Msg::Toggle(FOLD.into()));
         assert!(items(&state).contains(&"old".to_string()));
+    }
+
+    #[test]
+    fn the_graph_page_opens_on_a_node_and_esc_goes_back() {
+        let mut state = loaded(&["a", "b"]);
+        state.options.show_archived = true;
+        state.update(Msg::Centre(Node::Item("b".into())));
+        assert_eq!(state.view, View::Graph(Node::Item("b".into())));
+        assert_eq!(state.selected.as_deref(), Some("b"), "the queue follows the centre");
+        assert!(state.graph.done_unfolded, "Show archived sets the default");
+        assert_eq!(state.graph().unwrap().cards[0].key, "i:b");
+
+        state.update(Msg::Levels { up: 1, down: 0 });
+        state.update(Msg::Levels { up: 0, down: -1 });
+        assert_eq!((state.graph.up, state.graph.down), (2, 1), "never below one");
+        state.update(Msg::ShowColumn(-1));
+        state.update(Msg::Centre(Node::Item("a".into())));
+        assert_eq!(
+            (state.graph.up, state.graph.full.len()),
+            (1, 0),
+            "a new centre starts over"
+        );
+
+        state.update(Msg::CollapseGraph);
+        state.update(Msg::Escape);
+        assert_eq!(state.view, View::Queue);
+        assert!(state.graph_collapsed, "kept from page to page");
+    }
+
+    #[test]
+    fn a_centre_gone_after_a_reload_draws_no_graph() {
+        let mut state = loaded(&["a", "b"]);
+        state.update(Msg::Centre(Node::Item("b".into())));
+        state.update(Msg::Reload);
+        done(&mut state, 2, Ok(snapshot(&["a"])));
+        assert_eq!(state.view, View::Graph(Node::Item("b".into())));
+        assert!(state.graph().is_none());
     }
 }

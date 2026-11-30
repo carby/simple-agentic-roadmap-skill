@@ -20,6 +20,7 @@ wait-timeout = "0.2.1"
 which = "8.0.6"
 
 [dev-dependencies]
+egui_kittest = "0.37"
 tempfile = "3.27.0"
 
 [target."cfg(unix)".dependencies]

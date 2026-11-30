@@ -1,0 +1,639 @@
+//! The graph page: a header line, the dependency graph `graph::build`
+//! worked out, and a collapsed legend. gui-item-page and gui-milestones
+//! build their pages around `graph_view`.
+//!
+//! The cards take real keyboard focus, so Tab reaches them and a screen
+//! reader follows them. egui would move focus with the arrow keys by
+//! itself, by screen position; a focused card locks the arrows instead,
+//! and moves focus the way `Graph::step` says.
+
+use eframe::egui::{
+    self, Color32, CornerRadius, EventFilter, FocusDirection, Key, Modifiers, Painter, Rect, RichText, ScrollArea,
+    Sense, Shape, Stroke, StrokeKind, TextFormat, WidgetInfo, epaint::CubicBezierShape, pos2, text::LayoutJob, vec2,
+};
+
+use super::queue::{body, line, mono, pill, put};
+use super::{Action, UiState, gutter, palette};
+use crate::graph::{CARD_W, Card, Dir, EdgeKind, Graph, Kind, Node, PITCH};
+use crate::state::{Msg, State, View};
+
+/// Around the graph, inside its scroll area.
+const MARGIN: f32 = 24.0;
+const PAD: f32 = 10.0;
+
+/// The page's own keys, read before anything draws. The arrows and Enter
+/// belong to the focused card, in `graph_view`.
+pub fn keys(ctx: &egui::Context, state: &State, view: &UiState, actions: &mut Vec<Action>) {
+    if view.open_path.is_some() || !matches!(state.view, View::Graph(_)) || ctx.text_edit_focused() {
+        return;
+    }
+    let pressed = |key: Key| ctx.input_mut(|i| i.consume_key(Modifiers::NONE, key));
+    if pressed(Key::Escape) {
+        actions.push(Action::Msg(Msg::Escape));
+    }
+    if pressed(Key::G) {
+        actions.push(Action::Msg(Msg::CollapseGraph));
+    }
+    if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::Num1)) {
+        actions.push(Action::Msg(Msg::Show(View::Queue)));
+    }
+    // As typed text, so AltGr layouts work.
+    let typed: Vec<String> = ctx.input(|i| {
+        i.events
+            .iter()
+            .filter_map(|e| match e {
+                egui::Event::Text(t) => Some(t.clone()),
+                _ => None,
+            })
+            .collect()
+    });
+    for text in typed {
+        let levels = match text.as_str() {
+            "[" => Some((1, 0)),
+            "]" => Some((0, 1)),
+            "{" => Some((-1, 0)),
+            "}" => Some((0, -1)),
+            _ => None,
+        };
+        if let Some((up, down)) = levels {
+            actions.push(Action::Msg(Msg::Levels { up, down }));
+        }
+    }
+}
+
+/// The whole page: header, graph and legend.
+pub fn page(ui: &mut egui::Ui, state: &State, view: &mut UiState, actions: &mut Vec<Action>) {
+    let View::Graph(centre) = &state.view else { return };
+    egui::Frame::new()
+        .inner_margin(egui::Margin::symmetric(12, 8))
+        .show(ui, |ui| {
+            let Some(g) = state.graph() else {
+                ui.label(RichText::new(format!("{} is no longer in the roadmap.", centre.id())).color(palette::MUTED));
+                if ui.button("Back to the queue  Esc").clicked() {
+                    actions.push(Action::Msg(Msg::Escape));
+                }
+                return;
+            };
+            header(ui, &g, centre);
+            ui.add_space(6.0);
+            graph_view(ui, &g, centre, state.graph_collapsed, view, actions);
+        });
+}
+
+fn header(ui: &mut egui::Ui, g: &Graph, centre: &Node) {
+    let card = &g.cards[g.centre];
+    let title = match &card.kind {
+        Kind::Item { title, .. } => title.clone(),
+        Kind::Milestone(m) => m.title.clone(),
+        _ => String::new(),
+    };
+    ui.horizontal(|ui| {
+        let kind = if matches!(centre, Node::Milestone(_)) {
+            "milestone"
+        } else {
+            "item"
+        };
+        ui.label(RichText::new(kind).color(palette::FAINT));
+        ui.label(RichText::new(centre.id()).font(mono(13.0)).color(palette::TEXT));
+        ui.label(RichText::new(title).font(body(14.0)).color(palette::TEXT));
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.label(RichText::new("Esc back to the queue").color(palette::FAINT));
+        });
+    });
+}
+
+/// The graph around `centre`, or its one-line summary when `collapsed`.
+pub fn graph_view(
+    ui: &mut egui::Ui,
+    g: &Graph,
+    centre: &Node,
+    collapsed: bool,
+    view: &mut UiState,
+    actions: &mut Vec<Action>,
+) {
+    if collapsed {
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(&g.summary).font(mono(12.0)).color(palette::MUTED));
+            ui.label(RichText::new("G shows the graph").color(palette::FAINT));
+        });
+        return;
+    }
+
+    let (min, max) = g.columns();
+    let width = ui.available_width();
+    // The centre stays where it is in the window; levels past the edge
+    // scroll sideways.
+    let middle = ((width - CARD_W) / 2.0).max(MARGIN);
+    let x0 = middle.max(-(min as f32) * PITCH + MARGIN);
+    let content = vec2(
+        width.max(x0 + max as f32 * PITCH + CARD_W + MARGIN),
+        g.height() + 2.0 * MARGIN,
+    );
+    let shape_key = format!("{}:{min}:{max}", centre.id());
+    let mut area = ScrollArea::both()
+        .id_salt("graph")
+        .auto_shrink([false, true])
+        .max_height(ui.available_height() - 28.0);
+    if view.graph_shape != shape_key {
+        area = area.horizontal_scroll_offset(x0 - middle);
+        view.graph_shape = shape_key;
+    }
+    area.show(ui, |ui| {
+        let (rect, _) = ui.allocate_exact_size(content, Sense::hover());
+        let origin = rect.min + vec2(x0, MARGIN);
+        let rects: Vec<Rect> = (0..g.cards.len())
+            .map(|i| {
+                let ([x, y], [w, h]) = g.rect(i);
+                Rect::from_min_size(origin + vec2(x, y), vec2(w, h))
+            })
+            .collect();
+        let p = ui.painter().clone();
+        for edge in &g.edges {
+            paint_edge(
+                &p,
+                rects[edge.from],
+                rects[edge.to],
+                edge.kind,
+                edge.from == g.centre,
+                edge.to == g.centre,
+            );
+        }
+        let milestone_centre = matches!(centre, Node::Milestone(_));
+        for (index, card) in g.cards.iter().enumerate() {
+            draw_card(ui, g, index, card, rects[index], milestone_centre, view, actions);
+        }
+    });
+    egui::CollapsingHeader::new("Legend")
+        .id_salt("graph-legend")
+        .default_open(false)
+        .show(ui, legend);
+}
+
+fn legend(ui: &mut egui::Ui) {
+    for line in [
+        "Left: what it waits on. Right: what waits on it, and the milestones it is due for.",
+        "A filled dot is ready, a hollow one waiting, a dashed card is in Later, ⊘ is blocked on a question.",
+        "A tinted card is needed first: not due for the milestone, but something due for it waits on it.",
+        "◆ a milestone, √ one that was reached. √ n done folds the closed items; Enter unfolds them.",
+        "Enter opens a card. On an end card it adds a level, or takes one away; so do [ ] { }. G collapses the graph.",
+    ] {
+        ui.label(RichText::new(line).color(palette::MUTED));
+    }
+}
+
+fn paint_edge(p: &Painter, from: Rect, to: Rect, kind: EdgeKind, from_centre: bool, to_centre: bool) {
+    // The centre card spans every row: meet it level with the other end.
+    let y_from = if from_centre {
+        to.center().y.clamp(from.top() + 8.0, from.bottom() - 8.0)
+    } else {
+        from.center().y
+    };
+    let y_to = if to_centre {
+        y_from.clamp(to.top() + 8.0, to.bottom() - 8.0)
+    } else {
+        to.center().y
+    };
+    let (a, b) = (pos2(from.right(), y_from), pos2(to.left() - 4.0, y_to));
+    let colour = match kind {
+        EdgeKind::Open => palette::LANE,
+        EdgeKind::Done => palette::LANE_GREY,
+        EdgeKind::Milestone => palette::MILESTONE,
+    };
+    let dx = (b.x - a.x) / 2.0;
+    p.add(CubicBezierShape::from_points_stroke(
+        [a, a + vec2(dx, 0.0), b - vec2(dx, 0.0), b],
+        false,
+        Color32::TRANSPARENT,
+        Stroke::new(1.6, colour),
+    ));
+    // A small arrowhead into the card.
+    p.add(Shape::convex_polygon(
+        vec![b + vec2(4.0, 0.0), b + vec2(-3.0, -3.5), b + vec2(-3.0, 3.5)],
+        colour,
+        Stroke::NONE,
+    ));
+}
+
+fn dashed_rect(p: &Painter, rect: Rect, stroke: Stroke) {
+    let points = [
+        rect.left_top(),
+        rect.right_top(),
+        rect.right_bottom(),
+        rect.left_bottom(),
+        rect.left_top(),
+    ];
+    p.extend(Shape::dashed_line(&points, stroke, 5.0, 3.0));
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_card(
+    ui: &mut egui::Ui,
+    g: &Graph,
+    index: usize,
+    card: &Card,
+    rect: Rect,
+    milestone_centre: bool,
+    view: &mut UiState,
+    actions: &mut Vec<Action>,
+) {
+    let id = ui.scope_id().with(("graph-card", &card.key));
+    let response = ui.interact(rect, id, Sense::click());
+    response.widget_info(|| WidgetInfo::labeled(egui::Role::Button, true, &card.label));
+    if view.graph_focus.as_deref() == Some(card.key.as_str()) {
+        response.request_focus();
+        view.graph_focus = None;
+    }
+
+    let p = ui.painter_at(rect.expand(3.0));
+    paint_card(&p, card, rect, index == g.centre, milestone_centre);
+
+    if response.has_focus() {
+        // Keep egui from moving focus with the arrows; this card does.
+        ui.memory_mut(|m| {
+            m.set_focus_lock_filter(
+                id,
+                EventFilter {
+                    horizontal_arrows: true,
+                    vertical_arrows: true,
+                    ..EventFilter::default()
+                },
+            )
+        });
+        for (key, dir) in [
+            (Key::ArrowUp, Dir::Up),
+            (Key::ArrowDown, Dir::Down),
+            (Key::ArrowLeft, Dir::Left),
+            (Key::ArrowRight, Dir::Right),
+        ] {
+            if ui.input_mut(|i| i.consume_key(Modifiers::NONE, key)) {
+                // Cancel egui's own move this frame, in case the lock
+                // wasn't in place yet.
+                ui.memory_mut(|m| m.move_focus(FocusDirection::None));
+                if let Some(to) = g.step(index, dir) {
+                    view.graph_focus = Some(g.cards[to].key.clone());
+                    ui.ctx().request_repaint();
+                }
+            }
+        }
+        p.rect_stroke(
+            rect.expand(2.0),
+            CornerRadius::same(5),
+            Stroke::new(2.0, palette::FOCUS),
+            StrokeKind::Outside,
+        );
+    }
+
+    if response.clicked() {
+        let msg = match &card.kind {
+            Kind::Item { .. } | Kind::Milestone(_) if index != g.centre => card.node.clone().map(Msg::Centre),
+            Kind::Done { .. } => Some(Msg::ToggleDone),
+            Kind::More { .. } => Some(Msg::ShowColumn(card.column)),
+            Kind::Further { up, .. } => Some(levels(*up, 1)),
+            Kind::Fewer { up } => Some(levels(*up, -1)),
+            _ => None,
+        };
+        if let Some(msg) = msg {
+            // Focus stays on the card, or what takes its place.
+            view.graph_focus = Some(card.key.clone());
+            actions.push(Action::Msg(msg));
+        }
+    }
+    response.on_hover_text(&card.label);
+}
+
+fn levels(up: bool, by: i32) -> Msg {
+    if up {
+        Msg::Levels { up: by, down: 0 }
+    } else {
+        Msg::Levels { up: 0, down: by }
+    }
+}
+
+/// Text wrapped to `rows` lines at most, cut with "…".
+fn wrapped(
+    p: &Painter,
+    text: &str,
+    size: f32,
+    colour: Color32,
+    width: f32,
+    rows: usize,
+) -> std::sync::Arc<egui::Galley> {
+    let mut job = LayoutJob::single_section(text.to_string(), TextFormat::simple(body(size), colour));
+    job.wrap.max_width = width;
+    job.wrap.max_rows = rows.max(1);
+    job.wrap.overflow_character = Some('…');
+    p.layout_job(job)
+}
+
+fn paint_card(p: &Painter, card: &Card, rect: Rect, is_centre: bool, milestone_centre: bool) {
+    let round = CornerRadius::same(4);
+    let inner = rect.width() - 2.0 * PAD;
+    let (x, top) = (rect.left() + PAD, rect.top());
+    let soft = |p: &Painter| {
+        p.rect(rect, round, palette::STRIP, Stroke::NONE, StrokeKind::Inside);
+        dashed_rect(p, rect, Stroke::new(1.0, palette::SOFT));
+    };
+    match &card.kind {
+        Kind::Item {
+            glyph,
+            title,
+            needed_first,
+            outcome,
+            declined,
+        } => {
+            let later = matches!(glyph, crate::queue::Glyph::Later);
+            let archived = outcome.is_some();
+            let fill = if *needed_first { palette::NEEDED } else { palette::PAPER };
+            let stroke = match glyph {
+                crate::queue::Glyph::Blocked => palette::BLOCKED,
+                _ if archived || later => palette::LANE_GREY,
+                _ => palette::LANE,
+            };
+            let width = if is_centre { 2.0 } else { 1.2 };
+            p.rect(rect, round, fill, Stroke::NONE, StrokeKind::Inside);
+            if later {
+                dashed_rect(p, rect, Stroke::new(width, stroke));
+            } else {
+                p.rect_stroke(rect, round, Stroke::new(width, stroke), StrokeKind::Inside);
+            }
+            gutter::node_glyph(p, pos2(x + 4.0, top + 16.0), *glyph);
+            let id = card.node.as_ref().map_or("", |n| n.id());
+            let text = if archived { palette::FAINT } else { palette::TEXT };
+            put(p, line(p, id, mono(12.0), text, inner - 16.0), x + 14.0, top + 16.0);
+            let rows = if is_centre {
+                (((rect.height() - 44.0) / 16.0) as usize).max(1)
+            } else {
+                1
+            };
+            let galley = wrapped(
+                p,
+                title,
+                12.0,
+                if archived { palette::FAINT } else { palette::MUTED },
+                inner,
+                rows,
+            );
+            p.galley(pos2(x, top + 26.0), galley, palette::TEXT);
+            let tag_y = rect.bottom() - 11.0;
+            if *needed_first {
+                pill(
+                    p,
+                    "needed first",
+                    x,
+                    tag_y,
+                    (palette::MILESTONE, palette::CHANGED_FILL, palette::MILESTONE_TEXT),
+                    3,
+                );
+            } else if let Some(o) = outcome {
+                let colours = if *declined {
+                    (palette::LANE_GREY, palette::PAPER, palette::FAINT)
+                } else {
+                    (palette::SHIPPED, palette::PAPER, palette::SHIPPED_TEXT)
+                };
+                pill(p, o, x, tag_y, colours, 3);
+            }
+        }
+        Kind::Milestone(m) => {
+            p.rect(
+                rect,
+                round,
+                palette::PAPER,
+                Stroke::new(if is_centre { 2.0 } else { 1.2 }, palette::MILESTONE),
+                StrokeKind::Inside,
+            );
+            let glyph = if m.reached { "√" } else { "◆" };
+            let id = card.node.as_ref().map_or("", |n| n.id());
+            put(
+                p,
+                line(p, &format!("{glyph} {id}"), mono(12.0), palette::MILESTONE_TEXT, inner),
+                x,
+                top + 16.0,
+            );
+            put(p, line(p, &m.title, body(12.0), palette::MUTED, inner), x, top + 34.0);
+            let (when, colour) = match (m.late, &m.date) {
+                (Some(days), _) => (format!("late {days} d"), palette::LATE),
+                _ if m.reached => ("reached".into(), palette::SHIPPED_TEXT),
+                (None, Some(date)) => (date.clone(), palette::FAINT),
+                (None, None) => ("not declared".into(), palette::FAINT),
+            };
+            put(p, line(p, &when, mono(11.0), colour, inner), x, rect.bottom() - 12.0);
+        }
+        Kind::Done { count, unfolded } => {
+            soft(p);
+            let word = if milestone_centre { "closed" } else { "done" };
+            put(
+                p,
+                line(
+                    p,
+                    &format!("√ {count} {word}"),
+                    mono(12.0),
+                    palette::SHIPPED_TEXT,
+                    inner,
+                ),
+                x,
+                top + 22.0,
+            );
+            let hint = if *unfolded {
+                "Enter folds them"
+            } else {
+                "Enter shows them"
+            };
+            put(p, line(p, hint, body(11.5), palette::FAINT, inner), x, top + 42.0);
+        }
+        Kind::More { count } => {
+            soft(p);
+            put(
+                p,
+                line(p, &format!("+{count} more"), mono(12.0), palette::MUTED, inner),
+                x,
+                top + 22.0,
+            );
+            put(
+                p,
+                line(p, "in this level", body(11.5), palette::FAINT, inner),
+                x,
+                top + 42.0,
+            );
+        }
+        Kind::Further { up, count, detail } => {
+            soft(p);
+            let head = if *up {
+                format!("← +{count} further up")
+            } else {
+                format!("+{count} further down →")
+            };
+            put(p, line(p, &head, mono(12.0), palette::MUTED, inner), x, top + 22.0);
+            put(
+                p,
+                line(p, &format!("({detail})"), body(11.5), palette::FAINT, inner),
+                x,
+                top + 42.0,
+            );
+        }
+        Kind::Fewer { up } => {
+            soft(p);
+            put(p, line(p, "− fewer", mono(12.0), palette::MUTED, inner), x, top + 22.0);
+            let side = if *up {
+                "one level less up"
+            } else {
+                "one level less down"
+            };
+            put(p, line(p, side, body(11.5), palette::FAINT, inner), x, top + 42.0);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use egui_kittest::Harness;
+    use egui_kittest::Node as A11y;
+    use egui_kittest::kittest::{NodeT, Queryable};
+
+    use super::super::{Context, draw};
+    use super::*;
+    use crate::graph::tests::snap;
+    use crate::queue::tests::{open, today};
+    use crate::state::Msg;
+
+    /// The whole window, with every action carried out the way the app
+    /// does, on a roadmap where x waits on a, b and c, y on x, z on y.
+    fn window() -> Harness<'static, (State, UiState)> {
+        let item = |id: &str, deps: &[&str]| open(id, "now", 1, deps);
+        let snapshot = snap(
+            vec![
+                item("a", &[]),
+                item("b", &[]),
+                item("c", &[]),
+                item("x", &["a", "b", "c"]),
+                item("y", &["x"]),
+                item("z", &["y"]),
+            ],
+            vec![],
+            vec![],
+        );
+        let (mut state, _) = State::new(Some("/r/roadmap".into()));
+        state.update(Msg::LoadDone {
+            generation: 1,
+            result: Ok(snapshot),
+            at: "12:00:00".into(),
+        });
+        state.today = today();
+        state.update(Msg::Select(Some("x".into())));
+        let mut harness = Harness::builder().with_size([1400.0, 800.0]).build_ui_state(
+            |ui, (state, view): &mut (State, UiState)| {
+                let cx = Context {
+                    start: Path::new("/r"),
+                    cli_label: "test",
+                };
+                for action in draw(ui, state, view, &cx) {
+                    if let Action::Msg(msg) = action {
+                        state.update(msg);
+                    }
+                }
+            },
+            (state, UiState::default()),
+        );
+        harness.run();
+        harness
+    }
+
+    fn press(harness: &mut Harness<'static, (State, UiState)>, key: Key) {
+        harness.key_press(key);
+        harness.run();
+    }
+
+    fn focused(harness: &Harness<'static, (State, UiState)>) -> String {
+        let nodes: Vec<A11y> = harness.query_all_by_role(egui::accesskit::Role::Button).collect();
+        let labels: Vec<String> = nodes
+            .iter()
+            .filter(|n| n.is_focused())
+            .filter_map(|n| n.accesskit_node().label())
+            .collect();
+        labels.join(" | ")
+    }
+
+    #[test]
+    fn enter_on_a_queue_row_opens_its_graph_with_the_focus_on_it() {
+        let mut h = window();
+        press(&mut h, Key::Enter);
+        assert_eq!(h.state().0.view, View::Graph(Node::Item("x".into())));
+        assert_eq!(focused(&h), "waiting, x, X, the centre");
+    }
+
+    #[test]
+    fn a_screen_reader_reads_the_cards_column_by_column() {
+        let mut h = window();
+        press(&mut h, Key::Enter);
+        let labels: Vec<String> = h
+            .query_all_by_role(egui::accesskit::Role::Button)
+            .filter_map(|n| n.accesskit_node().label())
+            .filter(|l| l.contains(", ") || l.contains("Enter"))
+            .collect();
+        assert_eq!(
+            labels,
+            [
+                "ready, a, A",
+                "ready, b, B",
+                "ready, c, C",
+                "waiting, x, X, the centre",
+                "waiting, y, Y",
+                "1 further down: 1 open. Enter shows one more level",
+            ]
+        );
+    }
+
+    #[test]
+    fn the_arrows_move_between_cards() {
+        let mut h = window();
+        press(&mut h, Key::Enter);
+        press(&mut h, Key::ArrowLeft);
+        assert_eq!(focused(&h), "ready, b, B", "the middle one, from the centre");
+        press(&mut h, Key::ArrowUp);
+        assert_eq!(focused(&h), "ready, a, A");
+        press(&mut h, Key::ArrowUp);
+        assert_eq!(focused(&h), "ready, a, A", "at the top it stays");
+        press(&mut h, Key::ArrowRight);
+        assert_eq!(focused(&h), "waiting, x, X, the centre");
+        press(&mut h, Key::ArrowRight);
+        assert_eq!(focused(&h), "waiting, y, Y");
+    }
+
+    #[test]
+    fn enter_re_centres_on_a_card_and_esc_goes_back() {
+        let mut h = window();
+        press(&mut h, Key::Enter);
+        press(&mut h, Key::ArrowRight);
+        press(&mut h, Key::Enter);
+        assert_eq!(h.state().0.view, View::Graph(Node::Item("y".into())));
+        assert_eq!(focused(&h), "waiting, y, Y, the centre");
+        press(&mut h, Key::Escape);
+        assert_eq!(h.state().0.view, View::Queue);
+    }
+
+    #[test]
+    fn enter_on_an_end_card_adds_a_level_and_fewer_takes_it_away() {
+        let mut h = window();
+        press(&mut h, Key::Enter);
+        press(&mut h, Key::ArrowRight);
+        press(&mut h, Key::ArrowRight);
+        assert_eq!(focused(&h), "1 further down: 1 open. Enter shows one more level");
+        press(&mut h, Key::Enter);
+        assert_eq!(h.state().0.graph.down, 2);
+        h.get_by_label("Enter shows one level fewer down").focus();
+        h.run();
+        press(&mut h, Key::Enter);
+        assert_eq!(h.state().0.graph.down, 1);
+    }
+
+    #[test]
+    fn g_collapses_the_graph_to_one_line() {
+        let mut h = window();
+        press(&mut h, Key::Enter);
+        press(&mut h, Key::G);
+        assert!(h.state().0.graph_collapsed);
+        assert!(h.query_by_label("waiting, y, Y").is_none());
+        h.get_by_label("↑ 3 · ↓ 1");
+    }
+}
