@@ -377,13 +377,27 @@ fn needed_first(ix: &Index, centre: &Node, node: &Node) -> bool {
     !targets.is_empty() && !item.due.iter().any(|d| targets.contains(&d))
 }
 
+/// How many levels `centre` has on one side, all the way out: what a page
+/// that shows every level opens with.
+pub fn depth(snapshot: &Snapshot, centre: &Node, up: bool) -> usize {
+    let ix = Index::new(snapshot);
+    let walk = Walk { ix: &ix, centre };
+    side(&walk, up, usize::MAX, &HashSet::new())
+        .levels
+        .values()
+        .copied()
+        .max()
+        .unwrap_or(1)
+        .max(1)
+}
+
 /// Whether `id` is needed first around `centre`, by the one rule the graph
 /// tints its cards by.
 pub fn is_needed_first(snapshot: &Snapshot, centre: &Node, id: &str) -> bool {
     needed_first(&Index::new(snapshot), centre, &Node::Item(id.into()))
 }
 
-fn milestone_card(m: Option<&Milestone>, id: &str, today: Date) -> MilestoneCard {
+pub fn milestone_card(m: Option<&Milestone>, id: &str, today: Date) -> MilestoneCard {
     let reached = m.is_some_and(|m| m.reached.is_some());
     let date = m.map(|m| m.date.clone());
     let late = match (&date, reached) {
@@ -471,6 +485,20 @@ pub fn build(snapshot: &Snapshot, centre: &Node, opts: &Opts, today: Date) -> Gr
     }
     for (n, l) in &down.levels {
         columns.entry(*l as i32).or_default().push(n.clone());
+    }
+    // Around a milestone, every closed item due for it folds into one card,
+    // in the leftmost column: closed items have nothing upstream, so their
+    // edges still run left to right.
+    if matches!(centre, Node::Milestone(_))
+        && let Some(&leftmost) = columns.keys().filter(|c| **c < 0).min()
+    {
+        let mut closed: Vec<Node> = Vec::new();
+        for (column, nodes) in columns.iter_mut().filter(|(c, _)| **c < 0) {
+            let _ = column;
+            closed.extend(nodes.extract_if(.., |n| ix.closed(n)));
+        }
+        columns.retain(|_, nodes| !nodes.is_empty());
+        columns.entry(leftmost).or_default().extend(closed);
     }
     let sort_key = |n: &Node| match n {
         Node::Item(id) => (
@@ -1090,14 +1118,14 @@ pub mod tests {
         };
         let g = build(&s, &centre, &all, today());
         assert_eq!(at(&g, 0), ["m:v1"]);
-        assert_eq!(at(&g, -1), ["i:a", "i:b", "done-1"]);
-        assert_eq!(at(&g, -2), ["i:c"]);
+        assert_eq!(at(&g, -1), ["i:a", "i:b"]);
+        assert_eq!(at(&g, -2), ["i:c", "done-2"], "the closed fold, leftmost");
         assert!(matches!(
             g.cards[g.position("i:c").unwrap()].kind,
             Kind::Item { needed_first: true, .. }
         ));
         assert_eq!(
-            g.cards[g.position("done-1").unwrap()].label,
+            g.cards[g.position("done-2").unwrap()].label,
             "1 closed. Enter shows them"
         );
         assert_eq!(at(&g, 1), ["i:w"]);
@@ -1188,6 +1216,36 @@ pub mod tests {
         );
     }
 
+    #[test]
+    fn around_a_milestone_every_closed_due_item_folds_into_one_card() {
+        // v1: a and old due; a waits on older, also due and closed. Open
+        // all the way, older would sit a level further out than old.
+        let s = snap(
+            vec![item("a", &["older"]), item("b", &["a"])],
+            vec![
+                closed("old", "shipped", &[], &[]),
+                closed("older", "declined", &[], &[]),
+            ],
+            vec![milestone("v1", "2099-01-01", false, &["a", "b", "old", "older"], &[])],
+        );
+        let centre = Node::Milestone("v1".into());
+        let up = depth(&s, &centre, true);
+        assert_eq!(up, 3, "b ← a ← older");
+        let g = build(&s, &centre, &Opts { up, ..Opts::default() }, today());
+        let folds: Vec<&Card> = g.cards.iter().filter(|c| c.key.starts_with("done")).collect();
+        assert_eq!(folds.len(), 1);
+        assert_eq!(
+            folds[0].kind,
+            Kind::Done {
+                count: 2,
+                unfolded: false
+            }
+        );
+        assert_eq!(folds[0].column, -3, "the leftmost column of items");
+        assert!(g.edges.iter().all(|e| g.cards[e.from].column < g.cards[e.to].column));
+        assert!(g.position("fewer-up").is_some() && g.position("further-up").is_none());
+    }
+
     /// The real CLI, when ROADMAP_CLI names it: every item and milestone of
     /// this repo's roadmap and of the fixture draws a graph whose edges run
     /// left to right, at one level and at every level.
@@ -1234,6 +1292,13 @@ pub mod tests {
         // This repo's gui-item-page: gui-dependency-graph upstream (gui-queue
         // too, until it is archived), gui-preview downstream.
         let s = crate::cli::export(&cli, &gui.join("../roadmap"), crate::cli::TIMEOUT).unwrap();
+        if s.milestones.iter().any(|m| m.id == "gui-preview") {
+            let centre = Node::Milestone("gui-preview".into());
+            let up = depth(&s, &centre, true);
+            let g = build(&s, &centre, &Opts { up, ..Opts::default() }, today());
+            let folds = g.cards.iter().filter(|c| c.key.starts_with("done")).count();
+            assert!(folds <= 1, "one closed fold around a milestone");
+        }
         if s.items.iter().any(|i| i.id == "gui-item-page") {
             let g = build(&s, &Node::Item("gui-item-page".into()), &Opts::default(), today());
             assert!(g.position("i:gui-dependency-graph").is_some() || g.position("done-1").is_some());

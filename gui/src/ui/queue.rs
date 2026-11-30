@@ -12,7 +12,7 @@ use eframe::egui::{
 use super::{Action, UiState, gutter, palette};
 use crate::graph::Node;
 use crate::queue::{self, CHIPS, Chip, ChipKind, ItemRow, Queue, RowKind, Tag, TagKind, Tone};
-use crate::state::{Msg, State, Step, View};
+use crate::state::{Msg, State, Step};
 
 pub const ROW: f32 = 24.0;
 const PAD: f32 = 6.0;
@@ -120,9 +120,6 @@ pub fn keys(ctx: &egui::Context, state: &State, view: &mut UiState, actions: &mu
         view.picker = 0;
         msg(Msg::FilterSelected, view);
     }
-    if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::Num1)) {
-        msg(Msg::Show(View::Queue), view);
-    }
     if pressed(Key::Escape) {
         msg(Msg::Escape, view);
     }
@@ -130,7 +127,7 @@ pub fn keys(ctx: &egui::Context, state: &State, view: &mut UiState, actions: &mu
 
 pub fn toolbar(ui: &mut egui::Ui, state: &State, q: &Queue, view: &mut UiState, actions: &mut Vec<Action>) {
     ui.horizontal(|ui| {
-        ui.label(RichText::new("Queue").strong()).on_hover_text("Ctrl+1");
+        super::tabs(ui, state, actions);
         ui.separator();
         let mut show = state.options.show_archived;
         let toggle = ui.checkbox(&mut show, "Show archived");
@@ -428,6 +425,7 @@ fn draw_row(
     actions: &mut Vec<Action>,
 ) {
     let row = &q.rows[index];
+    let mut chips: Vec<(Rect, Chip)> = Vec::new();
     let (rect, response) = ui.allocate_exact_size(vec2(width, ROW), Sense::CLICK);
     let p = ui.painter_at(rect);
     let y = rect.center().y;
@@ -497,7 +495,7 @@ fn draw_row(
             text
         }
         RowKind::Item(item) => {
-            item_cells(&p, item, id_x, title_x, y, cols);
+            chips = item_cells(&p, item, id_x, title_x, y, cols);
             format!("{}, {}, {}", item.glyph.word(), item.id, item.title)
         }
     };
@@ -507,6 +505,19 @@ fn draw_row(
         if !matches!(row.kind, RowKind::Item(_)) {
             actions.push(Action::Msg(Msg::Toggle(row.key())));
         }
+    }
+    // Each chip is its own target, added after the row so a click on it
+    // lands on the chip: it opens the milestone's page.
+    for (chip_rect, c) in &chips {
+        let id = ui.scope_id().with(("chip", row.key(), &c.id));
+        let target = ui.interact(*chip_rect, id, Sense::CLICK);
+        target.widget_info(|| WidgetInfo::labeled(egui::Role::Link, true, c.text()));
+        if target.clicked() {
+            actions.push(Action::Msg(Msg::Visit(Node::Milestone(c.id.clone()))));
+        }
+        target
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .on_hover_text(format!("Open {}'s page", c.id));
     }
     if let RowKind::Item(item) = &row.kind {
         if response.double_clicked() {
@@ -525,7 +536,9 @@ fn draw_row(
     }
 }
 
-fn item_cells(p: &Painter, item: &ItemRow, id_x: f32, title_x: f32, y: f32, cols: &Columns) {
+/// Paints an item row's cells; returns each chip drawn, with where it is.
+fn item_cells(p: &Painter, item: &ItemRow, id_x: f32, title_x: f32, y: f32, cols: &Columns) -> Vec<(Rect, Chip)> {
+    let mut drawn_chips = Vec::new();
     let grey = if item.archived { palette::FAINT } else { palette::MUTED };
     put(
         p,
@@ -583,7 +596,9 @@ fn item_cells(p: &Painter, item: &ItemRow, id_x: f32, title_x: f32, y: f32, cols
         if width > room && drawn > 0 {
             break;
         }
-        cx += chip(p, c, cx, y, room) + 4.0;
+        let w = chip(p, c, cx, y, room);
+        drawn_chips.push((Rect::from_min_size(pos2(cx, y - 9.0), vec2(w, 18.0)), c.clone()));
+        cx += w + 4.0;
         drawn += 1;
     }
     if more(drawn) > 0 {
@@ -601,6 +616,7 @@ fn item_cells(p: &Painter, item: &ItemRow, id_x: f32, title_x: f32, y: f32, cols
         x + PAD,
         y,
     );
+    drawn_chips
 }
 
 /// The row's hover text; the strip says the same for the selection, so

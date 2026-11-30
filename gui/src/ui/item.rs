@@ -15,6 +15,7 @@ use egui_commonmark::CommonMarkViewer;
 use super::queue::{body, chip, mono, tone_colour};
 use super::{Action, UiState, graph, gutter, palette};
 use crate::graph::Node;
+use crate::milestones::MilestonePage;
 use crate::page::{self, ItemPage, Landing, Link};
 use crate::state::{Entry, Msg, State, View};
 
@@ -30,6 +31,14 @@ const GAP: f32 = 28.0;
 pub fn keys(ctx: &egui::Context, state: &State, actions: &mut Vec<Action>) {
     if state.snapshot.is_none() || ctx.text_edit_focused() {
         return;
+    }
+    // The overviews, from anywhere; each one a new step in the history.
+    let command = |key| ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, key));
+    if command(egui::Key::Num1) {
+        actions.push(Action::Msg(Msg::Show(View::Queue)));
+    }
+    if command(egui::Key::Num2) {
+        actions.push(Action::Msg(Msg::Show(View::Milestones)));
     }
     // Read before anything else: a plain arrow handler would take Alt+←
     // too, since egui matches keys ignoring modifiers nobody asked for.
@@ -54,17 +63,29 @@ pub fn keys(ctx: &egui::Context, state: &State, actions: &mut Vec<Action>) {
     }
 }
 
+/// The overview the current trail started from: the nearest one at or
+/// before the entry showing.
+pub fn root(state: &State) -> usize {
+    (0..=state.at)
+        .rev()
+        .find(|&i| state.history[i].view.is_overview())
+        .unwrap_or(0)
+}
+
 fn crumb_label(entry: &Entry) -> String {
     match &entry.view {
         View::Queue => "Queue".into(),
+        View::Milestones => "Milestones".into(),
         View::Item(id) => id.clone(),
-        View::Graph(node) => format!("◆ {}", node.id()),
+        View::Milestone(m) => format!("◆ {m}"),
     }
 }
 
 /// The breadcrumb, where the item is in the queue, and back and forward.
 pub fn toolbar(ui: &mut egui::Ui, state: &State, actions: &mut Vec<Action>) {
     ui.horizontal(|ui| {
+        super::tabs(ui, state, actions);
+        ui.separator();
         let back = ui
             .add_enabled(state.at > 0, egui::Button::new("←"))
             .on_hover_text("Back  Alt+←");
@@ -78,12 +99,14 @@ pub fn toolbar(ui: &mut egui::Ui, state: &State, actions: &mut Vec<Action>) {
             actions.push(Action::Msg(Msg::Forward));
         }
         ui.add_space(8.0);
-        // Its root, then the last three crumbs.
-        let trail: Vec<usize> = (0..=state.at).collect();
+        // Its root (the overview the trail started from), then the last
+        // three crumbs.
+        let root = root(state);
+        let trail: Vec<usize> = (root..=state.at).collect();
         let shown: Vec<usize> = if trail.len() <= 4 {
             trail
         } else {
-            std::iter::once(0).chain(state.at - 2..=state.at).collect()
+            std::iter::once(root).chain(state.at - 2..=state.at).collect()
         };
         for (n, &index) in shown.iter().enumerate() {
             if n > 0 {
@@ -116,7 +139,7 @@ pub fn toolbar(ui: &mut egui::Ui, state: &State, actions: &mut Vec<Action>) {
 
 /// The pinned header: glyph, id, title, status, why it waits, and the one
 /// counting line.
-pub fn header(ui: &mut egui::Ui, page: &ItemPage) {
+pub fn header(ui: &mut egui::Ui, page: &ItemPage, actions: &mut Vec<Action>) {
     let text = if page.archived { palette::FAINT } else { palette::TEXT };
     ui.add_space(4.0);
     ui.horizontal(|ui| {
@@ -129,8 +152,16 @@ pub fn header(ui: &mut egui::Ui, page: &ItemPage) {
         ui.label(RichText::new(&page.status).color(palette::MUTED));
         for c in &page.chips {
             let width = super::queue::pill_width(ui.painter(), &c.text()) + 4.0;
-            let (rect, _) = ui.allocate_exact_size(vec2(width, 18.0), Sense::hover());
+            let (rect, response) = ui.allocate_exact_size(vec2(width, 18.0), Sense::click());
             chip(ui.painter(), c, rect.left(), rect.center().y, width);
+            response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Link, true, c.text()));
+            if response
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .on_hover_text(format!("Open {}'s page", c.id))
+                .clicked()
+            {
+                actions.push(Action::Msg(Msg::Visit(Node::Milestone(c.id.clone()))));
+            }
         }
     });
     if !page.reason.is_empty() {
@@ -146,59 +177,213 @@ pub fn header(ui: &mut egui::Ui, page: &ItemPage) {
 }
 
 /// The scrolling document under the header.
-pub fn page(ui: &mut egui::Ui, state: &State, view: &mut UiState, actions: &mut Vec<Action>) {
-    let View::Item(id) = &state.view else { return };
-    let (Some(page), Some(snapshot)) = (state.page(), &state.snapshot) else {
-        egui::Frame::new().inner_margin(egui::Margin::same(16)).show(ui, |ui| {
-            ui.label(RichText::new(format!("{id} is no longer in the roadmap.")).color(palette::MUTED));
-            if ui.button("Back  Esc").clicked() {
-                actions.push(Action::Msg(Msg::Back));
-            }
-        });
-        return;
-    };
+/// What a page shows when its item or milestone has gone from the roadmap.
+fn gone(ui: &mut egui::Ui, what: &str, actions: &mut Vec<Action>) {
+    egui::Frame::new().inner_margin(egui::Margin::same(16)).show(ui, |ui| {
+        ui.label(RichText::new(format!("{what} is no longer in the roadmap.")).color(palette::MUTED));
+        if ui.button("Back  Esc").clicked() {
+            actions.push(Action::Msg(Msg::Back));
+        }
+    });
+}
+
+/// The one scrolling document under a page's header, which keeps its
+/// scroll per history entry; `add` fills it.
+fn document(ui: &mut egui::Ui, state: &State, view: &mut UiState, add: impl FnOnce(&mut egui::Ui, &mut UiState)) {
     let entry = state.entry();
-    let mut area = ScrollArea::vertical().id_salt(("item-page", entry)).auto_shrink(false);
+    let mut area = ScrollArea::vertical().id_salt(("page", entry)).auto_shrink(false);
     if let Some(offset) = view.restore.take() {
         area = area.vertical_scroll_offset(offset);
     }
     let output = area.show(ui, |ui| {
         egui::Frame::new()
             .inner_margin(egui::Margin::symmetric(16, 8))
-            .show(ui, |ui| {
-                if let Some(g) = state.graph() {
-                    graph::graph_view(ui, &g, &Node::Item(id.clone()), state.graph_collapsed, view, actions);
-                }
-                ui.add_space(10.0);
-                frontmatter(ui, &page, state.raw_frontmatter, actions);
-                ui.add_space(14.0);
-                // Beside the text only while the text keeps a readable width.
-                let wide = ui.available_width() >= TEXT_MIN + GAP + SIDE;
-                if wide {
-                    ui.horizontal_top(|ui| {
-                        let text_width = (ui.available_width() - GAP - SIDE).min(TEXT_MAX);
-                        ui.vertical(|ui| {
-                            ui.set_width(text_width);
-                            text(ui, &page, view);
-                        });
-                        ui.add_space(GAP);
-                        ui.vertical(|ui| {
-                            ui.set_width(SIDE);
-                            still(ui, &page, actions);
-                        });
-                    });
-                } else {
-                    ui.vertical(|ui| {
-                        ui.set_max_width(TEXT_MAX);
-                        text(ui, &page, view);
-                    });
-                    ui.add_space(16.0);
-                    still(ui, &page, actions);
-                }
-            });
+            .show(ui, |ui| add(ui, view));
     });
     view.scroll.insert(entry, output.state.clamped_offset().y);
+}
+
+/// Two columns side by side when there's room for both, else one above the
+/// other.
+fn beside(
+    ui: &mut egui::Ui,
+    main_min: f32,
+    main_max: f32,
+    main: impl FnOnce(&mut egui::Ui),
+    side: impl FnOnce(&mut egui::Ui),
+) {
+    if ui.available_width() >= main_min + GAP + SIDE {
+        ui.horizontal_top(|ui| {
+            let width = (ui.available_width() - GAP - SIDE).min(main_max);
+            ui.vertical(|ui| {
+                ui.set_width(width);
+                main(ui);
+            });
+            ui.add_space(GAP);
+            ui.vertical(|ui| {
+                ui.set_width(SIDE);
+                side(ui);
+            });
+        });
+    } else {
+        ui.vertical(|ui| {
+            ui.set_max_width(main_max);
+            main(ui);
+        });
+        ui.add_space(16.0);
+        side(ui);
+    }
+}
+
+pub fn page(ui: &mut egui::Ui, state: &State, view: &mut UiState, actions: &mut Vec<Action>) {
+    let View::Item(id) = &state.view else { return };
+    let (Some(page), Some(snapshot)) = (state.page(), &state.snapshot) else {
+        gone(ui, id, actions);
+        return;
+    };
+    let mut taken: Vec<Action> = Vec::new();
+    document(ui, state, view, |ui, view| {
+        if let Some(g) = state.graph() {
+            graph::graph_view(ui, &g, &Node::Item(id.clone()), state.graph_collapsed, view, &mut taken);
+        }
+        ui.add_space(10.0);
+        frontmatter(ui, &page, state.raw_frontmatter, &mut taken);
+        ui.add_space(14.0);
+        // Beside the text only while the text keeps a readable width.
+        let mut side_actions: Vec<Action> = Vec::new();
+        beside(
+            ui,
+            TEXT_MIN,
+            TEXT_MAX,
+            |ui| text(ui, &page, view),
+            |ui| still(ui, &page, &mut side_actions),
+        );
+        taken.extend(side_actions);
+    });
+    actions.extend(taken);
     take_links(ui.ctx(), snapshot, actions);
+}
+
+/// The milestone page's header: glyph, id, title, its date, the counting
+/// phrase and the progress bar.
+pub fn milestone_header(ui: &mut egui::Ui, page: &MilestonePage) {
+    let s = &page.summary;
+    ui.add_space(4.0);
+    ui.horizontal(|ui| {
+        let glyph = if s.card.reached { "√" } else { "◆" };
+        ui.label(
+            RichText::new(format!("{glyph} {}", s.id))
+                .font(mono(14.0))
+                .color(palette::MILESTONE_TEXT),
+        );
+        ui.label(RichText::new(&s.title).font(body(17.0)).color(palette::TEXT).strong());
+    });
+    let colour = if s.card.late.is_some() {
+        palette::LATE
+    } else {
+        palette::MUTED
+    };
+    ui.label(RichText::new(&s.when).color(colour));
+    ui.label(RichText::new(s.counts.phrase()).color(palette::MUTED));
+    let (done, of) = s.counts.progress();
+    let fraction = if of == 0 { 0.0 } else { done as f32 / of as f32 };
+    ui.add(
+        egui::ProgressBar::new(fraction)
+            .desired_width(360.0)
+            .fill(palette::SHIPPED)
+            .text(s.counts.progress_text()),
+    );
+    ui.add_space(4.0);
+}
+
+pub fn milestone_page(ui: &mut egui::Ui, state: &State, view: &mut UiState, actions: &mut Vec<Action>) {
+    let View::Milestone(id) = &state.view else { return };
+    let Some(page) = state.milestone_page() else {
+        gone(ui, &format!("Milestone {id}"), actions);
+        return;
+    };
+    let mut taken: Vec<Action> = Vec::new();
+    document(ui, state, view, |ui, view| {
+        if let Some(g) = state.graph() {
+            graph::graph_view(
+                ui,
+                &g,
+                &Node::Milestone(id.clone()),
+                state.graph_collapsed,
+                view,
+                &mut taken,
+            );
+        }
+        ui.add_space(14.0);
+        let mut left: Vec<Action> = Vec::new();
+        let mut right: Vec<Action> = Vec::new();
+        beside(
+            ui,
+            360.0,
+            TEXT_MAX,
+            |ui| milestone_still(ui, &page, &mut left),
+            |ui| milestone_closed(ui, &page, &mut right),
+        );
+        taken.extend(left);
+        taken.extend(right);
+    });
+    actions.extend(taken);
+}
+
+fn milestone_still(ui: &mut egui::Ui, page: &MilestonePage, actions: &mut Vec<Action>) {
+    ui.label(RichText::new(format!("Still to land: {}", page.still.len())).color(palette::MUTED));
+    if page.still.is_empty() {
+        ui.label(RichText::new("Nothing; every item due for it has closed.").color(palette::FAINT));
+    }
+    for (landing, needed) in &page.still {
+        let Landing::Item { id, title, glyph } = landing else {
+            continue;
+        };
+        let mut text = format!("{}  {id} — {title}", glyph_mark(*glyph));
+        if *needed {
+            text.push_str("  · needed first");
+        }
+        let colour = if *needed {
+            palette::MILESTONE_TEXT
+        } else {
+            palette::TEXT
+        };
+        if ui
+            .add(
+                egui::Label::new(RichText::new(text).color(colour))
+                    .sense(Sense::click())
+                    .truncate(),
+            )
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .clicked()
+        {
+            actions.push(Action::Msg(Msg::Visit(landing.node())));
+        }
+    }
+}
+
+fn milestone_closed(ui: &mut egui::Ui, page: &MilestonePage, actions: &mut Vec<Action>) {
+    ui.label(RichText::new(format!("Closed: {}", page.closed.len())).color(palette::MUTED));
+    for c in &page.closed {
+        let colour = if c.declined {
+            palette::FAINT
+        } else {
+            palette::SHIPPED_TEXT
+        };
+        let text = format!("{} — {}", c.id, c.outcome);
+        if ui
+            .add(
+                egui::Label::new(RichText::new(text).color(colour))
+                    .sense(Sense::click())
+                    .truncate(),
+            )
+            .on_hover_text(&c.title)
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .clicked()
+        {
+            actions.push(Action::Msg(Msg::Visit(Node::Item(c.id.clone()))));
+        }
+    }
 }
 
 fn frontmatter(ui: &mut egui::Ui, page: &ItemPage, raw: bool, actions: &mut Vec<Action>) {

@@ -137,6 +137,17 @@ fn status(item: &Item, today: Date) -> String {
 /// milestones those name: dependencies first, queue order breaking ties,
 /// and a milestone after the items due for it.
 pub fn still_to_land(snapshot: &Snapshot, item: &Item) -> Vec<Landing> {
+    still_to_land_from(snapshot, &[item.id.as_str()], false, true)
+}
+
+/// The same, from several `roots`: with `include_roots`, the open roots are
+/// listed too, and with `with_milestones` false, milestones are left out.
+pub fn still_to_land_from(
+    snapshot: &Snapshot,
+    roots: &[&str],
+    include_roots: bool,
+    with_milestones: bool,
+) -> Vec<Landing> {
     let open: HashMap<&str, (usize, &Item)> = snapshot
         .items
         .iter()
@@ -147,15 +158,25 @@ pub fn still_to_land(snapshot: &Snapshot, item: &Item) -> Vec<Landing> {
         .milestones
         .iter()
         .enumerate()
-        .filter(|(_, m)| m.reached.is_none())
+        .filter(|(_, m)| with_milestones && m.reached.is_none())
         .map(|(n, m)| (m.id.as_str(), (n, m)))
         .collect();
 
     // What it waits on, all the way up, through open items only.
     let mut items: Vec<&str> = Vec::new();
     let mut named: Vec<&str> = Vec::new();
-    let mut stack: Vec<&str> = item.depends_on.iter().map(String::as_str).collect();
-    let mut seen: HashSet<&str> = HashSet::from([item.id.as_str()]);
+    let mut seen: HashSet<&str> = HashSet::new();
+    let mut stack: Vec<&str> = Vec::new();
+    for root in roots {
+        if include_roots {
+            stack.push(root);
+        } else {
+            seen.insert(root);
+            if let Some(r) = find(snapshot, root) {
+                stack.extend(r.depends_on.iter().map(String::as_str));
+            }
+        }
+    }
     while let Some(id) = stack.pop() {
         if !seen.insert(id) {
             continue;

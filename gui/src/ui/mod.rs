@@ -4,6 +4,7 @@
 mod graph;
 mod gutter;
 mod item;
+mod milestones;
 pub mod palette;
 mod queue;
 
@@ -71,6 +72,8 @@ pub struct UiState {
     pub shown_entry: Option<u64>,
     /// The offset to apply this frame, once.
     pub restore: Option<f32>,
+    /// Give the Milestones tab's selected card focus next frame.
+    pub milestone_focus: bool,
     /// egui_commonmark's cache for the item page's text.
     pub markdown: egui_commonmark::CommonMarkCache,
 }
@@ -91,7 +94,8 @@ pub fn draw(ui: &mut egui::Ui, state: &State, view: &mut UiState, cx: &Context) 
     }
     match state.view {
         View::Queue => queue::keys(ui.ctx(), state, view, &mut actions),
-        View::Item(_) | View::Graph(_) => graph::keys(ui.ctx(), state, view, &mut actions),
+        View::Milestones => milestones::keys(ui.ctx(), state, view, &mut actions),
+        View::Item(_) | View::Milestone(_) => graph::keys(ui.ctx(), state, view, &mut actions),
     }
     // A new entry: restore its scroll, or start at the top.
     let entry = state.entry();
@@ -102,6 +106,8 @@ pub fn draw(ui: &mut egui::Ui, state: &State, view: &mut UiState, cx: &Context) 
             // A queue entry seen before keeps its place; a fresh one
             // scrolls to its selection.
             view.reveal = view.restore.is_none();
+        } else if state.view == View::Milestones {
+            view.milestone_focus = true;
         } else if view.restore.is_none() {
             view.restore = Some(0.0);
         }
@@ -121,6 +127,12 @@ pub fn draw(ui: &mut egui::Ui, state: &State, view: &mut UiState, cx: &Context) 
             ui.menu_button("View", |ui| {
                 if ui.add(egui::Button::new("Queue").shortcut_text("Ctrl+1")).clicked() {
                     actions.push(Action::Msg(Msg::Show(View::Queue)));
+                }
+                if ui
+                    .add(egui::Button::new("Milestones").shortcut_text("Ctrl+2"))
+                    .clicked()
+                {
+                    actions.push(Action::Msg(Msg::Show(View::Milestones)));
                 }
                 let item = state.selected_item().map(|i| i.id.clone());
                 if ui
@@ -152,11 +164,20 @@ pub fn draw(ui: &mut egui::Ui, state: &State, view: &mut UiState, cx: &Context) 
                     view.find_focus = true;
                     actions.push(Action::Msg(Msg::Find(Some(state.options.find.clone()))));
                 }
+                let filter = match (&state.view, &state.milestone_selected) {
+                    (View::Queue, _) => Some(Msg::FilterSelected),
+                    (View::Milestones, Some(m)) => Some(Msg::FilterTo(m.clone())),
+                    _ => None,
+                };
                 if ui
-                    .add(egui::Button::new("Filter to a milestone").shortcut_text("F"))
+                    .add_enabled(
+                        filter.is_some(),
+                        egui::Button::new("Filter to a milestone").shortcut_text("F"),
+                    )
                     .clicked()
+                    && let Some(msg) = filter
                 {
-                    actions.push(Action::Msg(Msg::FilterSelected));
+                    actions.push(Action::Msg(msg));
                 }
                 let archived = if state.options.show_archived {
                     "Hide archived"
@@ -189,17 +210,23 @@ pub fn draw(ui: &mut egui::Ui, state: &State, view: &mut UiState, cx: &Context) 
             egui::Panel::top("filter").show(ui, |ui| queue::filter_bar(ui, &q, &mut actions));
         }
     }
-    let page_shows = state.roadmap.is_some() && state.snapshot.is_some() && state.view != View::Queue;
-    if page_shows {
+    let loaded = state.roadmap.is_some() && state.snapshot.is_some();
+    if loaded && state.view == View::Milestones {
+        egui::Panel::top("milestones-toolbar").show(ui, |ui| milestones::toolbar(ui, state, &mut actions));
+    }
+    if loaded && !state.view.is_overview() {
         egui::Panel::top("page-toolbar").show(ui, |ui| item::toolbar(ui, state, &mut actions));
+        let header = egui::Frame::new()
+            .fill(palette::PAPER)
+            .inner_margin(egui::Margin::symmetric(16, 4));
         if let Some(page) = state.page() {
             egui::Panel::top("page-header")
-                .frame(
-                    egui::Frame::new()
-                        .fill(palette::PAPER)
-                        .inner_margin(egui::Margin::symmetric(16, 4)),
-                )
-                .show(ui, |ui| item::header(ui, &page));
+                .frame(header)
+                .show(ui, |ui| item::header(ui, &page, &mut actions));
+        } else if let Some(page) = state.milestone_page() {
+            egui::Panel::top("page-header")
+                .frame(header)
+                .show(ui, |ui| item::milestone_header(ui, &page));
         }
     }
 
@@ -220,7 +247,8 @@ pub fn draw(ui: &mut egui::Ui, state: &State, view: &mut UiState, cx: &Context) 
                 match state.view {
                     View::Queue => queue::table(ui, state, &q, view, &mut actions),
                     View::Item(_) => item::page(ui, state, view, &mut actions),
-                    View::Graph(_) => graph::page(ui, state, view, &mut actions),
+                    View::Milestones => milestones::tab(ui, state, view, &mut actions),
+                    View::Milestone(_) => item::milestone_page(ui, state, view, &mut actions),
                 }
             } else if state.load != Load::Idle {
                 ui.weak("Loading…");
@@ -255,6 +283,27 @@ pub fn draw(ui: &mut egui::Ui, state: &State, view: &mut UiState, cx: &Context) 
         open_dialog(ui.ctx(), text, &mut actions);
     }
     actions
+}
+
+/// "Queue · Milestones": the overviews, with the one the current trail
+/// started from highlighted. A click does what Ctrl+1 or Ctrl+2 does.
+pub fn tabs(ui: &mut egui::Ui, state: &State, actions: &mut Vec<Action>) {
+    let root = &state.history[item::root(state)].view;
+    for (label, target, key) in [
+        ("Queue", View::Queue, "Ctrl+1"),
+        ("Milestones", View::Milestones, "Ctrl+2"),
+    ] {
+        let on = *root == target;
+        let tab = ui
+            .selectable_label(on, RichText::new(label).strong())
+            .on_hover_text(key);
+        if tab.clicked() {
+            tab.surrender_focus();
+            if state.view != target {
+                actions.push(Action::Msg(Msg::Show(target)));
+            }
+        }
+    }
 }
 
 fn status_bar(ui: &mut egui::Ui, state: &State, cx: &Context) {
@@ -442,6 +491,8 @@ mod tests {
             include_str!("graph.rs"),
             include_str!("../page.rs"),
             include_str!("item.rs"),
+            include_str!("../milestones.rs"),
+            include_str!("milestones.rs"),
         ];
         let mut missing = std::collections::BTreeSet::new();
         for source in sources {

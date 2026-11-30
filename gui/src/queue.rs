@@ -252,23 +252,14 @@ pub fn build(snapshot: &Snapshot, options: &Options, changed: &BTreeSet<String>,
     // Which open items the filter keeps, and which of those are needed first.
     let (scope, needed, filter) = match &options.filter {
         Some(m) => {
-            let due: Vec<&Item> = snapshot.items.iter().filter(|i| i.due.iter().any(|d| d == m)).collect();
-            let needed = needed_first(&due, &open);
-            let closed = snapshot
-                .archived
-                .iter()
-                .filter(|i| i.due.iter().any(|d| d == m))
-                .count();
+            let c = counts(snapshot, m);
             let bar = FilterBar {
                 milestone: m.clone(),
                 date: milestones.get(m.as_str()).map(|ms| ms.date.clone()),
-                counts: format!(
-                    "{} due open, {} needed first · {closed} closed",
-                    due.len(),
-                    needed.len()
-                ),
+                counts: c.phrase(),
             };
-            let mut keep: HashSet<String> = due.iter().map(|i| i.id.clone()).collect();
+            let needed: HashSet<String> = c.needed.iter().cloned().collect();
+            let mut keep: HashSet<String> = c.due_open.iter().cloned().collect();
             keep.extend(needed.iter().cloned());
             (Some(keep), needed, Some(bar))
         }
@@ -470,6 +461,73 @@ pub fn build(snapshot: &Snapshot, options: &Options, changed: &BTreeSet<String>,
         lanes,
         hits,
         filter,
+    }
+}
+
+/// What a milestone's work comes to, counted one way everywhere: the
+/// filter bar, the Milestones tab and the milestone page.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Counts {
+    /// Open items due for it, in queue order.
+    pub due_open: Vec<String>,
+    /// Open items those wait on, all the way up, that aren't due for it.
+    pub needed: Vec<String>,
+    /// Closed items due for it, newest first.
+    pub shipped: Vec<String>,
+    pub declined: Vec<String>,
+}
+
+impl Counts {
+    /// "4 due open, 2 needed first · 1 closed"
+    pub fn phrase(&self) -> String {
+        format!(
+            "{} due open, {} needed first · {} closed",
+            self.due_open.len(),
+            self.needed.len(),
+            self.shipped.len() + self.declined.len()
+        )
+    }
+
+    /// Shipped of shipped plus due open. Declined items don't count as
+    /// progress, and what is needed first is in the phrase, not the bar.
+    pub fn progress(&self) -> (usize, usize) {
+        let shipped = self.shipped.len();
+        (shipped, shipped + self.due_open.len())
+    }
+
+    /// "1 shipped of 3 · 1 declined, not counted"
+    pub fn progress_text(&self) -> String {
+        let (done, of) = self.progress();
+        let mut text = format!("{done} shipped of {of}");
+        if !self.declined.is_empty() {
+            text.push_str(&format!(" · {} declined, not counted", self.declined.len()));
+        }
+        text
+    }
+}
+
+pub fn counts(snapshot: &Snapshot, milestone: &str) -> Counts {
+    let open: HashMap<&str, &Item> = snapshot.items.iter().map(|i| (i.id.as_str(), i)).collect();
+    let is_due = |i: &&Item| i.due.iter().any(|d| d == milestone);
+    let due: Vec<&Item> = snapshot.items.iter().filter(is_due).collect();
+    let needed = needed_first(&due, &open);
+    let (declined, shipped): (Vec<&Item>, Vec<&Item>) = snapshot
+        .archived
+        .iter()
+        .filter(is_due)
+        .partition(|i| i.text("outcome") == Some("declined"));
+    let ids = |list: Vec<&Item>| list.iter().map(|i| i.id.clone()).collect::<Vec<_>>();
+    Counts {
+        due_open: ids(due),
+        // In queue order.
+        needed: snapshot
+            .items
+            .iter()
+            .filter(|i| needed.contains(&i.id))
+            .map(|i| i.id.clone())
+            .collect(),
+        shipped: ids(shipped),
+        declined: ids(declined),
     }
 }
 
