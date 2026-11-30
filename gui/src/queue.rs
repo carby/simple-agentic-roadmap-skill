@@ -44,6 +44,20 @@ pub enum Glyph {
     Unknown,
 }
 
+impl Glyph {
+    /// What a screen reader says for it.
+    pub fn word(self) -> &'static str {
+        match self {
+            Glyph::Ready => "ready",
+            Glyph::Waiting => "waiting",
+            Glyph::Later => "later",
+            Glyph::Blocked => "blocked",
+            Glyph::Archived => "archived",
+            Glyph::Unknown => "unknown state",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TagKind {
     Shipped,
@@ -539,18 +553,6 @@ fn item_row(
             "the file changed on disk since this load: F5 to reload",
         ));
     }
-    let glyph = if item.archived {
-        Glyph::Archived
-    } else if item.text("blocked_on").is_some() {
-        Glyph::Blocked
-    } else {
-        match item.state {
-            Some(ItemState::Ready) => Glyph::Ready,
-            Some(ItemState::Waiting) => Glyph::Waiting,
-            Some(ItemState::Later) => Glyph::Later,
-            Some(ItemState::Unknown) | None => Glyph::Unknown,
-        }
-    };
     let date = if item.archived {
         item.text("closed").map(|d| format!("closed {}", short_date(d, today)))
     } else {
@@ -559,7 +561,7 @@ fn item_row(
     ItemRow {
         id: item.id.clone(),
         title: item.title().to_string(),
-        glyph,
+        glyph: glyph(item),
         position: if item.archived {
             "—".into()
         } else {
@@ -575,6 +577,23 @@ fn item_row(
         archived: item.archived,
         declined: outcome == Some("declined"),
         matches,
+    }
+}
+
+/// The node an item draws: its state, or blocked when it has a `blocked_on`
+/// question, or archived.
+pub fn glyph(item: &Item) -> Glyph {
+    if item.archived {
+        Glyph::Archived
+    } else if item.text("blocked_on").is_some() {
+        Glyph::Blocked
+    } else {
+        match item.state {
+            Some(ItemState::Ready) => Glyph::Ready,
+            Some(ItemState::Waiting) => Glyph::Waiting,
+            Some(ItemState::Later) => Glyph::Later,
+            Some(ItemState::Unknown) | None => Glyph::Unknown,
+        }
     }
 }
 

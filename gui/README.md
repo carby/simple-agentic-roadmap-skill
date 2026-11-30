@@ -5,12 +5,13 @@ repo, it shows that repo's `roadmap/`. It reads and writes only through the
 `roadmap` CLI in [`../cli/`](../cli/README.md), keeps no state of its own
 between runs, and never commits.
 
-So far it has the frame (the roadmap's `gui-scaffold` item) and the Queue
-tab (`gui-queue`). It finds the roadmap, reads it through `roadmap export`
-(see [JSON output](../cli/docs/json.md)), and shows the queue: items in queue
+So far it has the frame (the roadmap's `gui-scaffold` item), the Queue
+tab (`gui-queue`) and the dependency graph (`gui-dependency-graph`). It
+finds the roadmap, reads it through `roadmap export` (see
+[JSON output](../cli/docs/json.md)), and shows the queue: items in queue
 order, with gitk-style dependency lanes, milestone chips, tags and a preview
-strip. The dependency graph, the item and milestone pages, and then editing
-come next. They are planned in the repo's [roadmap](../roadmap/README.md) for
+strip. Enter on an item opens its dependency graph. The item and milestone
+pages around that graph, and then editing, come next. They are planned in the repo's [roadmap](../roadmap/README.md) for
 the `gui-preview` milestone.
 
 ## Building and running
@@ -45,6 +46,7 @@ cargo run -- [PATH] [--cli "<command>"]
 | Enter, F3 | Go to the next match, opening a collapsed bucket or the fold if need be |
 | F | Filter to the earliest milestone the selection is due for; with none, pick one |
 | Esc | Close find, then the picker, then clear the filter. With none of them open, it does nothing |
+| Enter, double-click | On an item: open its dependency graph |
 | Ctrl+1 | The Queue tab |
 | F5 | Reload: run `export` again |
 | File › Open folder… | Open another repo or roadmap folder |
@@ -87,6 +89,44 @@ Each row is one item, in queue order, under a separator per bucket.
 
   Anything a row shows on hover is in the strip too, so nothing needs the
   mouse.
+
+## The dependency graph
+
+Enter or a double-click on a queue row opens the graph around that item:
+what it waits on to the left, the item in the middle, and what waits on it
+to the right, with the milestones it is due for. A milestone card opens the
+graph around that milestone: the items due for it, the open items they need
+first, and what waits on it.
+
+- **Cards:** a filled dot is ready, a hollow one waiting, a dashed card is in
+  Later, and ⊘ is blocked on a question. A tinted card with a `needed first`
+  tag is not due for the centre's milestone, but something due for it waits
+  on it. Milestones are amber, with √ once reached and red "late N d" once
+  their date has passed.
+- **One level each way.** The end cards say what is cut off beyond them,
+  counting each item once ("← +3 further up (2 open, 1 ◇)"); Enter on one
+  adds a level, and "− fewer" takes one away. A node reached by several
+  paths sits at its longest path, so edges always run left to right.
+- **Milestones are end points:** a milestone never pulls in everything due
+  for it.
+- **At most three cards a column,** then "+n more in this level". Closed
+  upstream items fold into one "√ n done" card. Show archived unfolds it by
+  default.
+- **The centre stays where it is.** Levels past the window's edge scroll
+  sideways.
+
+| Key | Does |
+|---|---|
+| Tab | Move into the graph, and between its cards in reading order |
+| ← → ↑ ↓ | Move between cards |
+| Enter, a click | Open the graph around a card, or act on an end card or fold |
+| `[` `]` / `{` `}` | Add a level up or down / take one away |
+| G | Collapse the graph to one line ("↑ 3 · ↓ 2 · ◆ v3"), or expand it |
+| Esc | Back to the queue |
+
+The cards are real keyboard focus, so a screen reader reads each one
+("waiting, gui-item-page, The GUI's item page, needed first"), column by
+column from the left.
 
 ### Builds from CI
 

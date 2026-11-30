@@ -35,6 +35,8 @@ pub const CHANGED: Color32 = rgb(0xd9b44a);
 pub const CHANGED_TEXT: Color32 = rgb(0x6b4600);
 pub const CHANGED_FILL: Color32 = rgb(0xfff3d6);
 pub const LATE: Color32 = rgb(0xb3261e);
+/// A card that is needed first: not due for the milestone, but on its path.
+pub const NEEDED: Color32 = rgb(0xfdf6e3);
 pub const LATE_FILL: Color32 = rgb(0xfde7e4);
 
 /// Milestones are amber everywhere.
