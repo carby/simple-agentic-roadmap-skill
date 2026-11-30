@@ -1,11 +1,12 @@
 +++
 id = "gui-dependency-graph"
 title = "The GUI's left-to-right dependency graph, shared by both detail pages"
-bucket = "next"
-rank = 2
+bucket = "now"
+rank = 16
 filed = 2026-11-25
 milestone = ["gui-preview"]
 depends_on = ["gui-scaffold"]
+updated = 2026-11-30
 +++
 
 The left-to-right graph that both detail pages draw ([gui-item-page](gui-item-page.md) and [gui-milestones](gui-milestones.md)), built once as a shared widget in the one visual language [gui-breakdown](../archive/gui-breakdown.md) settles.
