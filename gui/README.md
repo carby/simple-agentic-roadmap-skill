@@ -6,13 +6,14 @@ repo, it shows that repo's `roadmap/`. It reads and writes only through the
 between runs, and never commits.
 
 So far it has the frame (the roadmap's `gui-scaffold` item), the Queue
-tab (`gui-queue`), the dependency graph (`gui-dependency-graph`) and the
-item page (`gui-item-page`). It finds the roadmap, reads it through
-`roadmap export` (see [JSON output](../cli/docs/json.md)), and shows the
-queue: items in queue order, with gitk-style dependency lanes, milestone
-chips, tags and a preview strip. Enter on an item opens its page. The
-milestone page, and then editing, come next. They are planned in the repo's
-[roadmap](../roadmap/README.md) for the `gui-preview` milestone.
+tab (`gui-queue`), the dependency graph (`gui-dependency-graph`), the item
+page (`gui-item-page`), and the Milestones tab with a page per milestone
+(`gui-milestones`). It finds the roadmap, reads it through `roadmap export`
+(see [JSON output](../cli/docs/json.md)), and shows the queue: items in
+queue order, with gitk-style dependency lanes, milestone chips, tags and a
+preview strip. Enter on an item opens its page, and a milestone chip opens
+the milestone's. Releasing it, and then editing, come next. They are
+planned in the repo's [roadmap](../roadmap/README.md).
 
 ## Building and running
 
@@ -48,7 +49,8 @@ cargo run -- [PATH] [--cli "<command>"]
 | Esc | Close find, then the picker, then clear the filter. With none of them open, it does nothing |
 | Enter, double-click | On an item: open its page |
 | Alt+← Alt+→ | Back and forward, through the queue and the pages |
-| Ctrl+1 | The Queue tab |
+| Ctrl+1, Ctrl+2 | The Queue tab, the Milestones tab |
+| A click on a ◆ chip | Open that milestone's page |
 | F5 | Reload: run `export` again |
 | File › Open folder… | Open another repo or roadmap folder |
 
@@ -90,6 +92,36 @@ Each row is one item, in queue order, under a separator per bucket.
 
   Anything a row shows on hover is in the strip too, so nothing needs the
   mouse.
+
+## The Milestones tab
+
+Ctrl+2 shows every milestone roadmap.toml declares, in date order: as
+cards while there are six or fewer, as a list past that. Each shows its
+date (√ once reached, red "late N d" once passed), the one counting phrase
+used everywhere ("2 due open, 1 needed first · 1 closed") and a progress
+bar.
+
+| Key | Does |
+|---|---|
+| ← → ↑ ↓, j k, Home End | Select a milestone |
+| Enter, double-click | Open its page |
+| F | The queue, filtered to it |
+| Esc | Nothing: the tab is an overview |
+
+## The milestone page
+
+A milestone's page has the item page's toolbar and pinned header, with
+the counting phrase and a progress bar: shipped items of shipped plus due
+open ones. Declined items don't count, and the bar says how many it left
+out. Below it:
+
+- **The graph** runs into the milestone with every level open: each item
+  due for it, and every open item those wait on that isn't, tinted as
+  needed first. All the closed items due for it fold into one "√ n closed"
+  card; what waits on the milestone is on its right.
+- **Still to land** lists the due open items and what they need first, in
+  an order they can land in, and **Closed** lists the closed ones with how
+  they closed. A click opens that item's page.
 
 ## The item page
 

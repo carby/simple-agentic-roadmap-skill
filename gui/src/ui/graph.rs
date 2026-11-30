@@ -15,7 +15,7 @@ use eframe::egui::{
 use super::queue::{body, line, mono, pill, put};
 use super::{Action, UiState, gutter, palette};
 use crate::graph::{CARD_W, Card, Dir, EdgeKind, Graph, Kind, Node, PITCH};
-use crate::state::{Msg, State, View};
+use crate::state::{Msg, State};
 
 /// Around the graph, inside its scroll area.
 const MARGIN: f32 = 24.0;
@@ -24,7 +24,7 @@ const PAD: f32 = 10.0;
 /// The page's own keys, read before anything draws. The arrows and Enter
 /// belong to the focused card, in `graph_view`.
 pub fn keys(ctx: &egui::Context, state: &State, view: &UiState, actions: &mut Vec<Action>) {
-    if view.open_path.is_some() || state.view == View::Queue || ctx.text_edit_focused() {
+    if view.open_path.is_some() || state.view.is_overview() || ctx.text_edit_focused() {
         return;
     }
     let pressed = |key: Key| ctx.input_mut(|i| i.consume_key(Modifiers::NONE, key));
@@ -33,9 +33,6 @@ pub fn keys(ctx: &egui::Context, state: &State, view: &UiState, actions: &mut Ve
     }
     if pressed(Key::G) {
         actions.push(Action::Msg(Msg::CollapseGraph));
-    }
-    if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::Num1)) {
-        actions.push(Action::Msg(Msg::Show(View::Queue)));
     }
     // As typed text, so AltGr layouts work.
     let typed: Vec<String> = ctx.input(|i| {
@@ -59,47 +56,6 @@ pub fn keys(ctx: &egui::Context, state: &State, view: &UiState, actions: &mut Ve
             actions.push(Action::Msg(Msg::Levels { up, down }));
         }
     }
-}
-
-/// The whole page: header, graph and legend.
-pub fn page(ui: &mut egui::Ui, state: &State, view: &mut UiState, actions: &mut Vec<Action>) {
-    let View::Graph(centre) = &state.view else { return };
-    egui::Frame::new()
-        .inner_margin(egui::Margin::symmetric(12, 8))
-        .show(ui, |ui| {
-            let Some(g) = state.graph() else {
-                ui.label(RichText::new(format!("{} is no longer in the roadmap.", centre.id())).color(palette::MUTED));
-                if ui.button("Back to the queue  Esc").clicked() {
-                    actions.push(Action::Msg(Msg::Escape));
-                }
-                return;
-            };
-            header(ui, &g, centre);
-            ui.add_space(6.0);
-            graph_view(ui, &g, centre, state.graph_collapsed, view, actions);
-        });
-}
-
-fn header(ui: &mut egui::Ui, g: &Graph, centre: &Node) {
-    let card = &g.cards[g.centre];
-    let title = match &card.kind {
-        Kind::Item { title, .. } => title.clone(),
-        Kind::Milestone(m) => m.title.clone(),
-        _ => String::new(),
-    };
-    ui.horizontal(|ui| {
-        let kind = if matches!(centre, Node::Milestone(_)) {
-            "milestone"
-        } else {
-            "item"
-        };
-        ui.label(RichText::new(kind).color(palette::FAINT));
-        ui.label(RichText::new(centre.id()).font(mono(13.0)).color(palette::TEXT));
-        ui.label(RichText::new(title).font(body(14.0)).color(palette::TEXT));
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            ui.label(RichText::new("Esc back to the queue").color(palette::FAINT));
-        });
-    });
 }
 
 /// The graph around `centre`, or its one-line summary when `collapsed`.
@@ -496,7 +452,7 @@ pub mod tests {
     use super::*;
     use crate::graph::tests::snap;
     use crate::queue::tests::{open, today};
-    use crate::state::Msg;
+    use crate::state::{Msg, View};
 
     /// The whole window, with every action carried out the way the app
     /// does, on a roadmap where x waits on a, b and c, y on x, z on y.

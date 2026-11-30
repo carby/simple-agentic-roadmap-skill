@@ -9,6 +9,7 @@ use jiff::civil::Date;
 
 use crate::cli::Problem;
 use crate::graph::{self, Graph, Node, Opts};
+use crate::milestones::{self, MilestonePage};
 use crate::page::{self, ItemPage};
 use crate::queue::{self, FOLD, Options, Queue, Reveal, RowKind};
 use crate::snapshot::Snapshot;
@@ -21,13 +22,21 @@ pub enum Load {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum View {
-    /// The Queue tab (Ctrl+1). gui-milestones adds the Milestones tab.
+    /// The Queue tab (Ctrl+1).
     Queue,
+    /// The Milestones tab (Ctrl+2).
+    Milestones,
     /// An item's page.
     Item(String),
-    /// The dependency graph around a milestone, until gui-milestones gives
-    /// milestones a page of their own.
-    Graph(Node),
+    /// A milestone's page.
+    Milestone(String),
+}
+
+impl View {
+    /// The two overviews, as opposed to a page.
+    pub fn is_overview(&self) -> bool {
+        matches!(self, View::Queue | View::Milestones)
+    }
 }
 
 /// One step of the history: a view, and how it was left.
@@ -40,6 +49,8 @@ pub struct Entry {
     pub graph: Opts,
     /// The queue's selection, on a queue entry.
     pub selected: Option<String>,
+    /// The Milestones tab's selection, on a tab entry.
+    pub milestone: Option<String>,
 }
 
 /// A move of the selection through the queue's rows.
@@ -73,6 +84,8 @@ pub struct State {
     pub options: Options,
     /// Whether the find field is open; `options.find` holds its text.
     pub finding: bool,
+    /// The milestone selected on the Milestones tab.
+    pub milestone_selected: Option<String>,
     /// Whether the milestone picker F opens is showing.
     pub picking: bool,
     /// Item paths, relative to the roadmap, changed since the last load
@@ -144,6 +157,12 @@ pub enum Msg {
     ShowInQueue,
     /// The frontmatter as written, or as rows.
     ToggleRaw,
+    /// A move of the Milestones tab's selection.
+    MoveMilestone(Step),
+    /// A click or Tab onto a milestone on the tab.
+    SelectMilestone(String),
+    /// F on the tab: the queue, filtered to that milestone.
+    FilterTo(String),
     /// Add (+1) or take away (-1) a level on each side.
     Levels {
         up: i32,
@@ -185,6 +204,7 @@ impl State {
             options: Options::default(),
             finding: false,
             picking: false,
+            milestone_selected: None,
             changed_files: BTreeSet::new(),
             today: Date::constant(2026, 1, 1),
             graph: Opts::default(),
@@ -194,6 +214,7 @@ impl State {
                 view: View::Queue,
                 graph: Opts::default(),
                 selected: None,
+                milestone: None,
             }],
             at: 0,
             next_entry: 1,
@@ -210,6 +231,7 @@ impl State {
         let before = self.queue();
         let effects = self.apply(msg, &before);
         self.keep_selection(&before);
+        self.keep_milestone_selection();
         effects
     }
 
@@ -350,6 +372,9 @@ impl State {
                 }
                 vec![]
             }
+            // Esc on an overview does nothing, and the tab has no find or
+            // filter for it to close.
+            Msg::Escape if self.view == View::Milestones => vec![],
             Msg::Escape if self.view != View::Queue => {
                 if self.raw_frontmatter && matches!(self.view, View::Item(_)) {
                     self.raw_frontmatter = false;
@@ -361,7 +386,7 @@ impl State {
             Msg::Visit(node) => {
                 let view = match node {
                     Node::Item(id) => View::Item(id),
-                    m @ Node::Milestone(_) => View::Graph(m),
+                    Node::Milestone(m) => View::Milestone(m),
                 };
                 if view != self.view {
                     self.push(view);
@@ -401,6 +426,39 @@ impl State {
                     self.push(View::Queue);
                     self.selected = Some(id);
                 }
+                vec![]
+            }
+            Msg::MoveMilestone(step) => {
+                if let Some(snapshot) = &self.snapshot {
+                    let ids: Vec<String> = milestones::overview(snapshot, self.today)
+                        .into_iter()
+                        .map(|s| s.id)
+                        .collect();
+                    let n = ids.len() as i64;
+                    if n > 0 {
+                        let at = self
+                            .milestone_selected
+                            .as_deref()
+                            .and_then(|m| ids.iter().position(|i| i == m));
+                        let to = match (step, at) {
+                            (Step::Home, _) => 0,
+                            (Step::End, _) => n - 1,
+                            (Step::By(d), Some(at)) => (at as i64 + d).clamp(0, n - 1),
+                            (Step::By(_), None) => 0,
+                        };
+                        self.milestone_selected = Some(ids[to as usize].clone());
+                    }
+                }
+                vec![]
+            }
+            Msg::SelectMilestone(m) => {
+                self.milestone_selected = Some(m);
+                vec![]
+            }
+            Msg::FilterTo(m) => {
+                self.options.filter = Some(m);
+                self.picking = false;
+                self.push(View::Queue);
                 vec![]
             }
             Msg::ToggleRaw => {
@@ -452,7 +510,8 @@ impl State {
         match &self.view {
             View::Queue => None,
             View::Item(id) => Some(Node::Item(id.clone())),
-            View::Graph(node) => Some(node.clone()),
+            View::Milestone(m) => Some(Node::Milestone(m.clone())),
+            View::Milestones => None,
         }
     }
 
@@ -484,15 +543,25 @@ impl State {
         entry.view = self.view.clone();
         entry.graph = self.graph.clone();
         entry.selected = (self.view == View::Queue).then(|| self.selected.clone()).flatten();
+        entry.milestone = (self.view == View::Milestones)
+            .then(|| self.milestone_selected.clone())
+            .flatten();
     }
 
     fn fresh(&mut self, view: View) -> Entry {
         let id = self.next_entry;
         self.next_entry += 1;
+        // A milestone's page opens on every level, so its whole path shows.
+        let up = match (&view, &self.snapshot) {
+            (View::Milestone(m), Some(s)) => graph::depth(s, &Node::Milestone(m.clone()), true),
+            _ => 1,
+        };
         Entry {
             id,
             selected: None,
+            milestone: None,
             graph: Opts {
+                up,
                 done_unfolded: self.options.show_archived,
                 ..Opts::default()
             },
@@ -512,6 +581,39 @@ impl State {
         if entry.selected.is_some() {
             self.selected = entry.selected.clone();
         }
+        if let View::Milestone(m) = &entry.view {
+            self.milestone_selected = Some(m.clone());
+        }
+        if entry.milestone.is_some() {
+            self.milestone_selected = entry.milestone.clone();
+        }
+    }
+
+    /// The tab's selection is on a milestone that exists: unchanged if it
+    /// does, else the first unreached one, else the first.
+    fn keep_milestone_selection(&mut self) {
+        let Some(snapshot) = &self.snapshot else { return };
+        let list = milestones::overview(snapshot, self.today);
+        if self
+            .milestone_selected
+            .as_deref()
+            .is_some_and(|m| list.iter().any(|s| s.id == m))
+        {
+            return;
+        }
+        self.milestone_selected = list
+            .iter()
+            .find(|s| !s.card.reached)
+            .or(list.first())
+            .map(|s| s.id.clone());
+    }
+
+    /// The milestone page; None off one, or when its milestone is gone.
+    pub fn milestone_page(&self) -> Option<MilestonePage> {
+        let (View::Milestone(id), Some(snapshot)) = (&self.view, &self.snapshot) else {
+            return None;
+        };
+        milestones::build(snapshot, id, self.today)
     }
 
     /// A new entry after this one, dropping the forward history.
@@ -1056,5 +1158,105 @@ mod tests {
         assert!(state.graph_collapsed);
         state.update(Msg::Levels { up: 0, down: -1 });
         assert_eq!(state.graph.down, 1, "never below one");
+    }
+
+    fn with_milestones(state: &mut State) {
+        let snapshot = state.snapshot.as_mut().unwrap();
+        snapshot.items[0].due = vec!["v1".into()];
+        let m = |id: &str, date: &str, reached: bool| crate::snapshot::Milestone {
+            id: id.into(),
+            title: id.to_uppercase(),
+            date: date.into(),
+            reached: reached.then(|| "2026-01-02".into()),
+            due: if id == "v1" { vec!["a".into()] } else { vec![] },
+            ..Default::default()
+        };
+        snapshot.milestones = vec![
+            m("v1", "2026-12-31", false),
+            m("v0", "2026-01-01", true),
+            m("v2", "2027-03-01", false),
+        ];
+        state.update(Msg::Reload);
+        let (s, g) = (state.snapshot.clone().unwrap(), state.generation);
+        done(state, g, Ok(s));
+    }
+
+    #[test]
+    fn ctrl_2_pushes_the_tab_with_the_first_unreached_milestone_selected() {
+        let mut state = loaded(&["a", "b"]);
+        with_milestones(&mut state);
+        assert_eq!(state.milestone_selected.as_deref(), Some("v1"));
+        state.update(Msg::Show(View::Milestones));
+        assert_eq!((state.view.clone(), state.at), (View::Milestones, 1));
+        state.update(Msg::MoveMilestone(Step::Home));
+        assert_eq!(state.milestone_selected.as_deref(), Some("v0"));
+        state.update(Msg::MoveMilestone(Step::End));
+        assert_eq!(state.milestone_selected.as_deref(), Some("v2"));
+        state.update(Msg::MoveMilestone(Step::By(-1)));
+        assert_eq!(state.milestone_selected.as_deref(), Some("v1"));
+    }
+
+    #[test]
+    fn a_milestone_page_opens_on_every_level_and_back_restores_the_tab() {
+        let mut state = loaded(&["a", "b"]);
+        with_milestones(&mut state);
+        state.update(Msg::Select(Some("b".into())));
+        state.update(Msg::Show(View::Milestones));
+        state.update(Msg::MoveMilestone(Step::End));
+        state.update(Msg::Visit(Node::Milestone("v1".into())));
+        assert_eq!(state.view, View::Milestone("v1".into()));
+        assert_eq!(
+            state.graph.up,
+            graph::depth(state.snapshot.as_ref().unwrap(), &Node::Milestone("v1".into()), true)
+        );
+        assert_eq!(state.milestone_page().unwrap().summary.id, "v1");
+        state.update(Msg::Back);
+        assert_eq!(state.view, View::Milestones);
+        assert_eq!(
+            state.milestone_selected.as_deref(),
+            Some("v2"),
+            "the tab's own selection"
+        );
+        state.update(Msg::Back);
+        assert_eq!(state.selected.as_deref(), Some("b"), "and the queue's, separately");
+    }
+
+    #[test]
+    fn f_on_the_tab_pushes_a_filtered_queue_and_esc_there_does_nothing() {
+        let mut state = loaded(&["a", "b"]);
+        with_milestones(&mut state);
+        state.options.filter = Some("v2".into());
+        state.update(Msg::Show(View::Milestones));
+        state.update(Msg::Escape);
+        assert_eq!(state.view, View::Milestones, "Esc on an overview goes nowhere");
+        assert_eq!(
+            state.options.filter.as_deref(),
+            Some("v2"),
+            "nor clears the queue's filter"
+        );
+        state.update(Msg::FilterTo("v1".into()));
+        assert_eq!(state.view, View::Queue);
+        assert_eq!(state.options.filter.as_deref(), Some("v1"));
+        assert_eq!(state.at, 2);
+    }
+
+    #[test]
+    fn a_milestone_gone_after_a_reload() {
+        let mut state = loaded(&["a", "b"]);
+        with_milestones(&mut state);
+        state.update(Msg::Show(View::Milestones));
+        state.update(Msg::MoveMilestone(Step::End));
+        state.update(Msg::Visit(Node::Milestone("v2".into())));
+        state.update(Msg::Reload);
+        let mut s = state.snapshot.clone().unwrap();
+        s.milestones.retain(|m| m.id != "v2");
+        let g = state.generation;
+        done(&mut state, g, Ok(s));
+        assert!(state.milestone_page().is_none());
+        assert_eq!(
+            state.milestone_selected.as_deref(),
+            Some("v1"),
+            "the selection moves off it"
+        );
     }
 }
