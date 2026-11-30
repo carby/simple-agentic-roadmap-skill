@@ -694,7 +694,7 @@ mod small_windows {
             h.set_size(size.into());
             // A small window may keep a scroll area animating: step, don't
             // wait for it to settle.
-            let mut key = |h: &mut egui_kittest::Harness<'_, _>, modifiers, key| {
+            let key = |h: &mut egui_kittest::Harness<'_, _>, modifiers, key| {
                 h.key_press_modifiers(modifiers, key);
                 h.run_steps(8);
             };
