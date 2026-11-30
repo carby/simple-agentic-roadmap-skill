@@ -100,6 +100,9 @@ Each item, open or archived:
 
 - `frontmatter`: exactly as the file has it. Dates are `YYYY-MM-DD` strings.
   A non-finite float such as `nan` is written as the string TOML spells it.
+- `frontmatter_raw`: the frontmatter's TOML exactly as written, between the
+  fences: without the `+++` lines and without the newline before the closing
+  one.
 - `body`: the prose after the closing `+++`, untrimmed.
 - `committed`: the author date of the last commit that changed the file. It
   is null when git doesn't track the file, or outside git.

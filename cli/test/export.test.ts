@@ -82,6 +82,9 @@ test("export holds the open items in queue order, with readiness and edges", () 
   assert.equal(items.a.archived, false);
   assert.equal(items.a.body, "\nProse.\n");
   assert.equal(items.a.frontmatter.filed, "2026-09-06");
+  // As written, between the fences.
+  assert.match(items.a.frontmatter_raw, /^id = "a"\n/);
+  assert.doesNotMatch(items.a.frontmatter_raw, /\+\+\+|\n$/);
   assert.equal(doc.dir, join(realpathSync(root), "roadmap"));
 });
 

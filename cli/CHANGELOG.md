@@ -11,7 +11,7 @@ passing `check` red.
 
 - **`export`** prints the whole roadmap as one JSON document, for the GUI
   and for scripts. It holds the open items in queue order and the archived
-  ones, each with its frontmatter and prose. It also has the milestones,
+  ones, each with its frontmatter (parsed, and as written) and prose. It also has the milestones,
   the dependencies both ways, each open item's readiness as the index's
   chart computes it, each file's last commit date, and git's branch and
   state. See [JSON output](docs/json.md).

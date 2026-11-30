@@ -93,6 +93,7 @@ export function snapshot(rm: Roadmap, ctx: JsonContext): Record<string, unknown>
     path: relpath(resolve(item.path), dir),
     archived: item.archived,
     frontmatter: item.meta,
+    frontmatter_raw: item.frontmatterRaw,
     body: item.body,
     committed: committed.get(resolve(item.path)) ?? null,
     depends_on: dependsOn(item),
