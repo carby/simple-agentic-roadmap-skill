@@ -12,10 +12,13 @@ append-only. See [`README.md`](README.md).
 
 ### Milestones (1)
 
-- **GUI preview: the read-only view** — 2026-12-31: 3 shipped
+- **GUI preview: the read-only view** — 2026-12-31: 6 shipped
 
-### 2026-11 (18)
+### 2026-11 (21)
 
+- **shipped** [The GUI's left-to-right dependency graph, shared by both detail pages](archive/gui-dependency-graph.md) — closed 2026-11-30 as `#49` — for GUI preview: the read-only view (2026-12-31)
+- **shipped** [The GUI's item page, with history and navigation](archive/gui-item-page.md) — closed 2026-11-30 as `#49` — for GUI preview: the read-only view (2026-12-31)
+- **shipped** [The GUI's Milestones tab and milestone page](archive/gui-milestones.md) — closed 2026-11-30 as `#49` — for GUI preview: the read-only view (2026-12-31)
 - **shipped** [CI builds the GUI on Linux, macOS and Windows and keeps the binaries](archive/gui-ci-builds.md) — closed 2026-11-27 as `#46` — for GUI preview: the read-only view (2026-12-31)
 - **shipped** [The GUI's Queue tab: rows, lanes, milestone chips and the preview strip](archive/gui-queue.md) — closed 2026-11-27 as `#48` — for GUI preview: the read-only view (2026-12-31)
 - **shipped** [The GUI's frame in gui/: open a repo's roadmap through the CLI](archive/gui-scaffold.md) — closed 2026-11-27 as `#44` — for GUI preview: the read-only view (2026-12-31)

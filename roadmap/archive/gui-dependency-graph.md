@@ -1,15 +1,16 @@
 +++
 id = "gui-dependency-graph"
 title = "The GUI's left-to-right dependency graph, shared by both detail pages"
-bucket = "now"
-rank = 16
 filed = 2026-11-25
 milestone = ["gui-preview"]
 depends_on = ["gui-scaffold"]
 updated = 2026-11-30
+closed = 2026-11-30
+outcome = "shipped"
+shipped_as = "#49"
 +++
 
-The left-to-right graph that both detail pages draw ([gui-item-page](gui-item-page.md) and [gui-milestones](gui-milestones.md)), built once as a shared widget in the one visual language [gui-breakdown](../archive/gui-breakdown.md) settles.
+The left-to-right graph that both detail pages draw ([gui-item-page](../items/gui-item-page.md) and [gui-milestones](../items/gui-milestones.md)), built once as a shared widget in the one visual language [gui-breakdown](../archive/gui-breakdown.md) settles.
 
 - 180×64 cards on a 240px pitch, and a centre node that spans the rows and never moves.
 - An item reached by several paths sits at its longest-path level, so edges always run left to right.
@@ -23,3 +24,10 @@ The left-to-right graph that both detail pages draw ([gui-item-page](gui-item-pa
 **Risk:** egui doesn't move focus with the arrow keys. Moving between cards needs its own key handling, a visible focus ring, and AccessKit nodes in reading order.
 
 Done when the widget draws a node's neighbourhood from the snapshot with every case above, arrow keys and Enter work, and a screen reader reads the cards in order.
+
+**2026-11-30:** built in #49. What the work settled, for the items after it:
+- **The layout is pure** in `gui/src/graph.rs`: longest-path levels among the nodes shown, end cards that count what is cut off once each, three cards a column, and edges between the cards the nodes went into. `gui/src/ui/graph.rs` only paints it.
+- **Needed first, around an item:** an open item upstream that isn't due for any milestone the centre is due for; with no milestone, nothing is.
+- **Focus:** cards take real focus. A focused card sets egui's focus lock on the arrows and cancels egui's own move, then moves focus as `Graph::step` says. Alt+arrows are read before any card, since egui matches keys ignoring Alt.
+- **The centre never moves**, as the breakdown says; a lopsided graph gets a real sideways scrollbar on a narrow window. The product owner kept that over sliding the centre to fit.
+- **Around a milestone,** every closed item due for it folds into one card in the leftmost column, and a milestone page opens at the graph's full depth.
