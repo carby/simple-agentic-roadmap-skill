@@ -23,7 +23,7 @@ const TITLE_MIN: f32 = 160.0;
 
 /// Enter or a double-click on an item: its graph.
 fn open_graph(id: &str, actions: &mut Vec<Action>) {
-    actions.push(Action::Msg(Msg::Centre(Node::Item(id.to_string()))));
+    actions.push(Action::Msg(Msg::Visit(Node::Item(id.to_string()))));
 }
 
 pub(super) fn mono(size: f32) -> FontId {
@@ -108,7 +108,7 @@ pub fn keys(ctx: &egui::Context, state: &State, view: &mut UiState, actions: &mu
         if row {
             msg(Msg::Toggle(key.to_string()), view);
         } else {
-            msg(Msg::Centre(Node::Item(key.to_string())), view);
+            msg(Msg::Visit(Node::Item(key.to_string())), view);
         }
     }
     let find = pressed(Key::Slash) || ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::F));
@@ -264,7 +264,7 @@ pub(super) fn pill(
 }
 
 /// The width a pill of `text` takes.
-fn pill_width(p: &Painter, text: &str) -> f32 {
+pub(super) fn pill_width(p: &Painter, text: &str) -> f32 {
     line(p, text, mono(10.5), palette::TEXT, f32::INFINITY).size().x + 8.0
 }
 
@@ -303,7 +303,18 @@ pub(super) fn tag_colours(tag: &Tag) -> (Color32, Color32, Color32) {
     }
 }
 
-fn chip(p: &Painter, chip: &Chip, x: f32, y: f32, max: f32) -> f32 {
+/// The colour of one run of a reason.
+pub(super) fn tone_colour(tone: Tone) -> Color32 {
+    match tone {
+        Tone::Plain => Color32::from_rgb(0x3d, 0x3c, 0x39),
+        Tone::Strong => palette::TEXT,
+        Tone::Milestone => palette::MILESTONE_TEXT,
+        Tone::Blocked => palette::BLOCKED_TEXT,
+        Tone::Muted => palette::MUTED,
+    }
+}
+
+pub(super) fn chip(p: &Painter, chip: &Chip, x: f32, y: f32, max: f32) -> f32 {
     let colours = if chip.late.is_some() {
         (palette::LATE, palette::LATE_FILL, palette::LATE)
     } else if chip.kind == ChipKind::Due && !chip.reached {
@@ -377,6 +388,9 @@ pub fn table(ui: &mut egui::Ui, state: &State, q: &Queue, view: &mut UiState, ac
         area = area.vertical_scroll_offset(offset);
     }
     view.reveal = false;
+    if let Some(offset) = view.restore.take() {
+        area = area.vertical_scroll_offset(offset);
+    }
     let output = ui
         .scope(|ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
@@ -397,6 +411,7 @@ pub fn table(ui: &mut egui::Ui, state: &State, q: &Queue, view: &mut UiState, ac
         })
         .inner;
     view.offset = output.state.clamped_offset().y;
+    view.scroll.insert(state.entry(), view.offset);
     view.viewport = output.inner_rect.height();
     view.page_rows = ((view.viewport / ROW) as i64 - 1).max(1);
 }
@@ -690,16 +705,7 @@ pub fn strip(ui: &mut egui::Ui, state: &State, q: &Queue) {
     let runs: Vec<(&str, TextFormat)> = s
         .reason
         .iter()
-        .map(|(text, tone)| {
-            let colour = match tone {
-                Tone::Plain => Color32::from_rgb(0x3d, 0x3c, 0x39),
-                Tone::Strong => palette::TEXT,
-                Tone::Milestone => palette::MILESTONE_TEXT,
-                Tone::Blocked => palette::BLOCKED_TEXT,
-                Tone::Muted => palette::MUTED,
-            };
-            (text.as_str(), TextFormat::simple(body(12.0), colour))
-        })
+        .map(|(text, tone)| (text.as_str(), TextFormat::simple(body(12.0), tone_colour(*tone))))
         .collect();
     let sentence = if s.reason.is_empty() {
         s.sentence.clone()

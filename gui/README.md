@@ -6,13 +6,13 @@ repo, it shows that repo's `roadmap/`. It reads and writes only through the
 between runs, and never commits.
 
 So far it has the frame (the roadmap's `gui-scaffold` item), the Queue
-tab (`gui-queue`) and the dependency graph (`gui-dependency-graph`). It
-finds the roadmap, reads it through `roadmap export` (see
-[JSON output](../cli/docs/json.md)), and shows the queue: items in queue
-order, with gitk-style dependency lanes, milestone chips, tags and a preview
-strip. Enter on an item opens its dependency graph. The item and milestone
-pages around that graph, and then editing, come next. They are planned in the repo's [roadmap](../roadmap/README.md) for
-the `gui-preview` milestone.
+tab (`gui-queue`), the dependency graph (`gui-dependency-graph`) and the
+item page (`gui-item-page`). It finds the roadmap, reads it through
+`roadmap export` (see [JSON output](../cli/docs/json.md)), and shows the
+queue: items in queue order, with gitk-style dependency lanes, milestone
+chips, tags and a preview strip. Enter on an item opens its page. The
+milestone page, and then editing, come next. They are planned in the repo's
+[roadmap](../roadmap/README.md) for the `gui-preview` milestone.
 
 ## Building and running
 
@@ -46,7 +46,8 @@ cargo run -- [PATH] [--cli "<command>"]
 | Enter, F3 | Go to the next match, opening a collapsed bucket or the fold if need be |
 | F | Filter to the earliest milestone the selection is due for; with none, pick one |
 | Esc | Close find, then the picker, then clear the filter. With none of them open, it does nothing |
-| Enter, double-click | On an item: open its dependency graph |
+| Enter, double-click | On an item: open its page |
+| Alt+← Alt+→ | Back and forward, through the queue and the pages |
 | Ctrl+1 | The Queue tab |
 | F5 | Reload: run `export` again |
 | File › Open folder… | Open another repo or roadmap folder |
@@ -90,9 +91,43 @@ Each row is one item, in queue order, under a separator per bucket.
   Anything a row shows on hover is in the strip too, so nothing needs the
   mouse.
 
+## The item page
+
+Enter or a double-click on a queue row opens the item's page.
+
+- **The toolbar** has Back and Forward, a breadcrumb (its root and the last
+  three pages; a click jumps there and drops what was ahead), where the item
+  is in the queue ("Queue (6 of 8)"), and Show in queue.
+- **The header stays put** while the page scrolls: the item's state, id and
+  title, its bucket, rank and dates, its milestones, why it waits in full,
+  and one line that counts what it waits on ("2 open dependencies, 1 needed
+  first").
+- **Below it,** one scrolling page: the dependency graph, the frontmatter
+  (with a "raw" toggle that shows the TOML as written), and the text.
+- **The text** is Markdown, at most about 75 characters a line. Each dated
+  note (`**2026-11-27:** …`) gets a rule and its date. A link to another
+  item opens its page; a web link opens the browser; a link to anything
+  else, such as `../decisions.md`, does nothing. Copy text copies all of it,
+  since a selection can't span paragraphs.
+- **Still to land** lists everything the item waits on, all the way up, in
+  an order it can land in. It sits beside the text in a wide window and
+  below it in a narrow one. A click opens that page.
+- **One history** covers the queue and every page. Back to a page or the
+  queue restores where it was scrolled, and the queue's selection.
+- After F5 the page stays on its item, with its archived look if it was
+  closed in the meantime.
+
+| Key | Does |
+|---|---|
+| Alt+← Alt+→ | Back and forward |
+| Ctrl+↓ Ctrl+↑ | The next or previous item in the queue, in place of this page |
+| L | Show the item in the queue, opening whatever hides it |
+| Esc | Close the raw view, then go back. On the queue, Esc never goes back |
+| Ctrl+1 | The queue, as a new step in the history |
+
 ## The dependency graph
 
-Enter or a double-click on a queue row opens the graph around that item:
+The item page shows the graph around its item:
 what it waits on to the left, the item in the middle, and what waits on it
 to the right, with the milestones it is due for. A milestone card opens the
 graph around that milestone: the items due for it, the open items they need
@@ -119,10 +154,10 @@ first, and what waits on it.
 |---|---|
 | Tab | Move into the graph, and between its cards in reading order |
 | ← → ↑ ↓ | Move between cards |
-| Enter, a click | Open the graph around a card, or act on an end card or fold |
+| Enter, a click | Open a card's page, or act on an end card or fold |
 | `[` `]` / `{` `}` | Add a level up or down / take one away |
 | G | Collapse the graph to one line ("↑ 3 · ↓ 2 · ◆ v3"), or expand it |
-| Esc | Back to the queue |
+| Esc | Back |
 
 The cards are real keyboard focus, so a screen reader reads each one
 ("waiting, gui-item-page, The GUI's item page, needed first"), column by

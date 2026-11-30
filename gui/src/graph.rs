@@ -377,6 +377,12 @@ fn needed_first(ix: &Index, centre: &Node, node: &Node) -> bool {
     !targets.is_empty() && !item.due.iter().any(|d| targets.contains(&d))
 }
 
+/// Whether `id` is needed first around `centre`, by the one rule the graph
+/// tints its cards by.
+pub fn is_needed_first(snapshot: &Snapshot, centre: &Node, id: &str) -> bool {
+    needed_first(&Index::new(snapshot), centre, &Node::Item(id.into()))
+}
+
 fn milestone_card(m: Option<&Milestone>, id: &str, today: Date) -> MilestoneCard {
     let reached = m.is_some_and(|m| m.reached.is_some());
     let date = m.map(|m| m.date.clone());

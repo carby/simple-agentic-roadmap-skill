@@ -57,6 +57,8 @@ pub struct Item {
     pub archived: bool,
     /// Exactly as the file has it; a roadmap may declare fields of its own.
     pub frontmatter: Value,
+    /// The frontmatter's TOML as written, without the fences.
+    pub frontmatter_raw: String,
     pub body: String,
     pub committed: Option<String>,
     pub depends_on: Vec<String>,
@@ -166,6 +168,7 @@ mod tests {
             path: "items/a.md".into(),
             archived,
             frontmatter: Value::Object(Map::new()),
+            frontmatter_raw: "id = \"a\"".into(),
             body: "\nProse.\n".into(),
             committed: set.then(|| "2026-11-26".into()),
             depends_on: vec!["b".into()],
