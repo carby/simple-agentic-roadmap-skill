@@ -226,12 +226,15 @@ export class Item {
   readonly meta: Meta;
   readonly body: string;
   readonly archived: boolean;
+  /** The frontmatter's TOML exactly as written, without the fences. */
+  readonly frontmatterRaw: string;
 
-  constructor(path: string, meta: Meta, body: string, archived = false) {
+  constructor(path: string, meta: Meta, body: string, archived = false, frontmatterRaw = "") {
     this.path = path;
     this.meta = meta;
     this.body = body;
     this.archived = archived;
+    this.frontmatterRaw = frontmatterRaw;
   }
 
   get id(): string {
@@ -354,7 +357,7 @@ export function parse(path: string, archived = false, text?: string): Item {
     if (!(exc instanceof TomlError)) throw exc;
     throw new FrontmatterError(path, `malformed TOML frontmatter: ${tomlReason(exc)}`);
   }
-  return new Item(path, meta, match[2] ?? "", archived);
+  return new Item(path, meta, match[2] ?? "", archived, match[1] ?? "");
 }
 
 /** Every open item, in index order (by bucket, then rank). Every archived
