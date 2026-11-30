@@ -4,6 +4,7 @@ title = "Show check problems in the GUI"
 bucket = "next"
 rank = 14
 filed = 2026-11-25
+milestone = ["gui-edit"]
 depends_on = ["json-write-results", "gui-item-page"]
 +++
 

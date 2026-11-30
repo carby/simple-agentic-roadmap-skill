@@ -75,10 +75,15 @@ flowchart LR
   i_json_write_results --> i_gui_check_panel
   i_gui_item_page --> i_gui_check_panel
   m_gui_preview{{"GUI preview: the read-only view (2026-12-31)"}}
+  m_gui_edit{{"GUI editing: change the roadmap from the GUI (2027-02-28)"}}
   i_gui_dependency_graph --> m_gui_preview
   i_gui_item_page --> m_gui_preview
   i_gui_milestones --> m_gui_preview
   i_gui_release --> m_gui_preview
+  i_json_write_results --> m_gui_edit
+  i_close_body --> m_gui_edit
+  i_gui_editing --> m_gui_edit
+  i_gui_check_panel --> m_gui_edit
   m_gui_preview --> i_drop_mermaid
   classDef ready stroke-width: 3px
   class i_gui_dependency_graph,i_gui_release,i_agent_behaviour_evals,i_openspec_command_parity,i_explore_command,i_help_without_command,i_handoff_override,i_json_write_results,i_close_body,i_check_missing_dir,i_gui_font ready
@@ -100,11 +105,11 @@ flowchart LR
 7. [An explore command that turns a fuzzy problem into roadmap items](items/explore-command.md) — filed 2026-10-23
 8. [Bare roadmap prints its help, not an error](items/help-without-command.md) — filed 2026-11-24
 9. [Say when a global roadmap hands off to the pinned copy, and allow skipping it](items/handoff-override.md) — filed 2026-11-24
-10. [JSON results from the write commands, and check --json](items/json-write-results.md) — filed 2026-11-25<br>  **Depends on:** [A versioned JSON read interface a GUI can drive](archive/gui-read-interface.md) (shipped)
-11. [close requires --body and appends the outcome and reasoning itself](items/close-body.md) — filed 2026-11-25
+10. [JSON results from the write commands, and check --json](items/json-write-results.md) — filed 2026-11-25<br>  **Due for:** GUI editing: change the roadmap from the GUI (2027-02-28)<br>  **Depends on:** [A versioned JSON read interface a GUI can drive](archive/gui-read-interface.md) (shipped)
+11. [close requires --body and appends the outcome and reasoning itself](items/close-body.md) — filed 2026-11-25<br>  **Due for:** GUI editing: change the roadmap from the GUI (2027-02-28)
 12. [Drop the Mermaid chart from the index](items/drop-mermaid.md) — filed 2026-11-12<br>  **Depends on:** [A versioned JSON read interface a GUI can drive](archive/gui-read-interface.md) (shipped), GUI preview: the read-only view (2026-12-31)
-13. [Edit from the GUI: context menu, dialogs and refusals](items/gui-editing.md) — filed 2026-11-25<br>  **Depends on:** [JSON results from the write commands, and check --json](items/json-write-results.md), [close requires --body and appends the outcome and reasoning itself](items/close-body.md), [The GUI's item page, with history and navigation](items/gui-item-page.md)
-14. [Show check problems in the GUI](items/gui-check-panel.md) — filed 2026-11-25<br>  **Depends on:** [JSON results from the write commands, and check --json](items/json-write-results.md), [The GUI's item page, with history and navigation](items/gui-item-page.md)
+13. [Edit from the GUI: context menu, dialogs and refusals](items/gui-editing.md) — filed 2026-11-25<br>  **Due for:** GUI editing: change the roadmap from the GUI (2027-02-28)<br>  **Depends on:** [JSON results from the write commands, and check --json](items/json-write-results.md), [close requires --body and appends the outcome and reasoning itself](items/close-body.md), [The GUI's item page, with history and navigation](items/gui-item-page.md)
+14. [Show check problems in the GUI](items/gui-check-panel.md) — filed 2026-11-25<br>  **Due for:** GUI editing: change the roadmap from the GUI (2027-02-28)<br>  **Depends on:** [JSON results from the write commands, and check --json](items/json-write-results.md), [The GUI's item page, with history and navigation](items/gui-item-page.md)
 15. [check fails on a --dir that holds no roadmap](items/check-missing-dir.md) — filed 2026-11-26<br>  **Depends on:** [A versioned JSON read interface a GUI can drive](archive/gui-read-interface.md) (shipped)
 16. [Choose the GUI's font and text size](items/gui-font.md) — filed 2026-11-26<br>  **Depends on:** [The GUI's frame in gui/: open a repo's roadmap through the CLI](archive/gui-scaffold.md) (shipped)
 
