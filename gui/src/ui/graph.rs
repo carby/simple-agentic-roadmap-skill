@@ -409,10 +409,8 @@ fn paint_card(p: &Painter, card: &Card, rect: Rect, is_centre: bool, milestone_c
             }
             job.wrap.max_width = inner;
             let galley = p.layout_job(job);
-            let pos = pos2(
-                rect.center().x - galley.size().x / 2.0,
-                rect.center().y - galley.size().y / 2.0,
-            );
+            // A centred job lays its rows out around x = 0.
+            let pos = pos2(rect.center().x, rect.center().y - galley.size().y / 2.0);
             p.galley(pos, galley, palette::TEXT);
         }
         Kind::Milestone(m) => {
