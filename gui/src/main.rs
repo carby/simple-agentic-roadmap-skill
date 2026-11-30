@@ -68,12 +68,24 @@ fn main() -> ExitCode {
     };
     let env = cli::Env::from_process(args.cli);
     let start = args.path.unwrap_or_else(|| env.cwd.clone());
-    let options = eframe::NativeOptions {
+    #[allow(unused_mut)]
+    let mut options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
             .with_inner_size([1100.0, 720.0])
             .with_title("Roadmap"),
         ..Default::default()
     };
+    #[cfg(all(unix, not(target_os = "macos")))]
+    if prefer_x11(
+        std::env::var_os("WSL_DISTRO_NAME").is_some(),
+        std::env::var_os("DISPLAY").is_some(),
+        std::env::var_os("ROADMAP_GUI_WAYLAND").is_some(),
+    ) {
+        use winit::platform::x11::EventLoopBuilderExtX11;
+        options.event_loop_builder = Some(Box::new(|builder| {
+            builder.with_x11();
+        }));
+    }
     match eframe::run_native(
         "roadmap-gui",
         options,
@@ -85,6 +97,15 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// Under WSL, WSLg's Wayland compositor drops a client that resizes its
+/// window ("Broken pipe", and the window closes), so the GUI asks for X11
+/// there, which WSLg serves through XWayland. ROADMAP_GUI_WAYLAND=1 keeps
+/// Wayland, for when WSLg fixes it.
+#[cfg_attr(not(all(unix, not(target_os = "macos"))), allow(dead_code))]
+fn prefer_x11(wsl: bool, display: bool, wayland_asked: bool) -> bool {
+    wsl && display && !wayland_asked
 }
 
 #[cfg(test)]
@@ -111,5 +132,13 @@ mod tests {
         assert!(args(&["--nope"]).is_err());
         assert!(args(&["a", "b"]).is_err());
         assert!(args(&["--cli"]).is_err());
+    }
+
+    #[test]
+    fn x11_only_under_wsl_with_a_display_and_unless_asked_not_to() {
+        assert!(prefer_x11(true, true, false));
+        assert!(!prefer_x11(false, true, false), "not outside WSL");
+        assert!(!prefer_x11(true, false, false), "not without an X server");
+        assert!(!prefer_x11(true, true, true), "not when Wayland is asked for");
     }
 }

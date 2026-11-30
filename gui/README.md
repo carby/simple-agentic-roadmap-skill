@@ -209,6 +209,13 @@ The cards are real keyboard focus, so a screen reader reads each one
 ("waiting, gui-item-page, The GUI's item page, needed first"), column by
 column from the left.
 
+### Under WSL
+
+WSLg's Wayland compositor drops a window that is being resized, which
+closes the GUI with "Broken pipe". Under WSL the GUI therefore opens
+through X11 (WSLg's XWayland) instead. Set `ROADMAP_GUI_WAYLAND=1` to keep
+Wayland, for when WSLg fixes it.
+
 ### Builds from CI
 
 To try the GUI without Rust, take a binary from CI. After each merge to

@@ -24,5 +24,10 @@ which = "8.0.6"
 egui_kittest = "0.37"
 tempfile = "3.27.0"
 
+# On Linux, to choose X11 over Wayland under WSL (see main.rs). The version
+# eframe uses, and only the backend it already enables.
+[target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
+winit = { version = "0.30", default-features = false, features = ["x11"] }
+
 [target."cfg(unix)".dependencies]
 libc = "0.2.191"
