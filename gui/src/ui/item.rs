@@ -344,6 +344,12 @@ fn progress(ui: &mut egui::Ui, counts: &crate::queue::Counts) {
     ui.label(RichText::new(counts.progress_text()).color(Color32::from_rgb(0x3d, 0x3c, 0x39)));
 }
 
+/// A panel in a column of its own, so its lines run top to bottom inside a
+/// row of panels.
+fn panel_column(ui: &mut egui::Ui, width: f32, heading: &str, footnote: &str, add: impl FnOnce(&mut egui::Ui)) {
+    ui.vertical(|ui| panel(ui, width, heading, footnote, add));
+}
+
 /// A bordered panel: a heading strip, the contents, and a muted footnote.
 fn panel(ui: &mut egui::Ui, width: f32, heading: &str, footnote: &str, add: impl FnOnce(&mut egui::Ui)) {
     egui::Frame::new()
@@ -410,7 +416,7 @@ fn panels(ui: &mut egui::Ui, page: &MilestonePage, actions: &mut Vec<Action>) {
     let width = (available - gap * (across - 1) as f32) / across as f32;
     let mut parts: Vec<Part> = Vec::new();
     parts.push(Box::new(|ui, actions| {
-        panel(
+        panel_column(
             ui,
             width,
             &format!("Still to land: {}", page.still.len()),
@@ -435,7 +441,7 @@ fn panels(ui: &mut egui::Ui, page: &MilestonePage, actions: &mut Vec<Action>) {
         )
     }));
     parts.push(Box::new(|ui, actions| {
-        panel(
+        panel_column(
             ui,
             width,
             &format!("Closed for {m}: {}", page.closed.len()),
@@ -460,7 +466,7 @@ fn panels(ui: &mut egui::Ui, page: &MilestonePage, actions: &mut Vec<Action>) {
         )
     }));
     parts.push(Box::new(|ui, actions| {
-        panel(
+        panel_column(
             ui,
             width,
             &format!("Waits on {m}: {}", page.waiting.len()),

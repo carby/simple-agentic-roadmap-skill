@@ -377,7 +377,12 @@ fn card(ui: &mut egui::Ui, s: &Summary, height: f32, selected: bool, view: &UiSt
         );
     }
 
-    let mut inner = ui.new_child(UiBuilder::new().max_rect(rect.shrink2(vec2(10.0, 6.0))));
+    // Top to bottom, whatever the row around it lays out.
+    let mut inner = ui.new_child(
+        UiBuilder::new()
+            .max_rect(rect.shrink2(vec2(10.0, 6.0)))
+            .layout(egui::Layout::top_down(egui::Align::Min)),
+    );
     inner.multiply_opacity(opacity);
     inner.spacing_mut().item_spacing.y = 2.0;
     let ui = &mut inner;
@@ -591,6 +596,16 @@ mod tests {
         h.get_by_label("Still to land: 3");
         h.get_by_label("Closed for v1: 1");
         h.get_by_label("Waits on v1: 0");
+        // The three panels sit side by side in the window, and a panel's
+        // lines run top to bottom.
+        let tops: Vec<f32> = ["Still to land: 3", "Closed for v1: 1", "Waits on v1: 0"]
+            .iter()
+            .map(|l| h.get_by_label(l).rect().top())
+            .collect();
+        assert!(tops.iter().all(|t| (t - tops[0]).abs() < 1.0), "{tops:?}");
+        assert!(h.get_by_label("Waits on v1: 0").rect().right() < 1400.0);
+        let (first, last) = (h.get_by_label("a").rect(), h.get_by_label("b").rect());
+        assert!(last.top() > first.top() && (last.left() - first.left()).abs() < 1.0);
         h.get_by_label("1 of 3 due items closed");
         let bar = h.get_by_role(egui::accesskit::Role::ProgressIndicator);
         assert_eq!(
@@ -604,8 +619,11 @@ mod tests {
         let mut h = window(0);
         command(&mut h, Key::Num2);
         h.get_by_label_contains("Timeline from 2026-05-01 to 2027-01-01");
-        // v1's card lists a and b; a's link opens it.
-        h.get_by_label("b");
+        // v1's card lists a and b, inside the card, one under the other.
+        let card = h.get_by_label_contains("milestone, v1,").rect();
+        let (a, b) = (h.get_by_label("a").rect(), h.get_by_label("b").rect());
+        assert!(card.contains_rect(a) && card.contains_rect(b), "{card:?} {a:?} {b:?}");
+        assert!(b.top() > a.top(), "one under the other");
         h.get_by_label("a").click();
         h.run();
         assert_eq!(h.state().0.view, View::Item("a".into()));
@@ -652,5 +670,38 @@ mod tests {
         assert_eq!(h.state().0.options.filter.as_deref(), Some("v1"));
         press(&mut h, Key::F);
         assert_eq!(h.state().0.view, View::Queue);
+    }
+}
+
+#[cfg(test)]
+mod small_windows {
+    use super::super::graph::tests::window_with;
+    use crate::graph::tests::{milestone, snap};
+    use crate::queue::tests::{closed, open};
+    use eframe::egui::{Key, Modifiers};
+
+    /// Every view, drawn in windows down to a sliver, as dragging the
+    /// window's corner does: nothing may panic.
+    #[test]
+    fn every_view_survives_a_tiny_window() {
+        for size in [[1.0, 1.0], [40.0, 30.0], [120.0, 90.0], [300.0, 200.0], [640.0, 120.0]] {
+            let s = snap(
+                vec![open("a", "now", 1, &[]), open("b", "now", 2, &["a", "old"])],
+                vec![closed("old", "shipped", &[], &[])],
+                vec![milestone("v1", "2026-12-31", false, &["a", "b", "old"], &["b"])],
+            );
+            let mut h = window_with(s, "b", [1400.0, 800.0]);
+            h.set_size(size.into());
+            // A small window may keep a scroll area animating: step, don't
+            // wait for it to settle.
+            let mut key = |h: &mut egui_kittest::Harness<'_, _>, modifiers, key| {
+                h.key_press_modifiers(modifiers, key);
+                h.run_steps(8);
+            };
+            key(&mut h, Modifiers::NONE, Key::Enter);
+            key(&mut h, Modifiers::COMMAND, Key::Num2);
+            key(&mut h, Modifiers::NONE, Key::Enter);
+            key(&mut h, Modifiers::COMMAND, Key::Num1);
+        }
     }
 }
