@@ -75,6 +75,8 @@ pub struct MilestoneCard {
     pub reached: bool,
     /// Days past its date, unreached.
     pub late: Option<i64>,
+    /// How its work stands; only on a milestone at the centre.
+    pub counts: Option<crate::queue::Counts>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -158,6 +160,16 @@ pub struct Graph {
     pub centre: usize,
     /// The one line G collapses the graph to: "↑ 3 · ↓ 2 · ◆ v3".
     pub summary: String,
+    /// Around a milestone, what each run of columns holds.
+    pub headings: Vec<Heading>,
+}
+
+/// A heading over columns `from..=to`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Heading {
+    pub from: i32,
+    pub to: i32,
+    pub text: String,
 }
 
 /// Whether `centre` is in the snapshot.
@@ -409,6 +421,7 @@ pub fn milestone_card(m: Option<&Milestone>, id: &str, today: Date) -> Milestone
         date,
         reached,
         late,
+        counts: None,
     }
 }
 
@@ -685,12 +698,68 @@ pub fn build(snapshot: &Snapshot, centre: &Node, opts: &Opts, today: Date) -> Gr
     edges.sort_by_key(|e| (e.from, e.to));
 
     let centre_index = cards.iter().position(|c| c.column == 0).unwrap_or(0);
+    let mut headings = Vec::new();
+    if let Node::Milestone(m) = centre {
+        if let Kind::Milestone(card) = &mut cards[centre_index].kind {
+            card.counts = Some(crate::queue::counts(snapshot, m));
+        }
+        headings = column_headings(&ix, &cards, m);
+    }
     Graph {
         summary: summary(&walk, &ix),
         cards,
         edges,
         centre: centre_index,
+        headings,
     }
+}
+
+/// Around milestone `m`: each column left of it reads "Due for m" when it
+/// holds an item due for it (or the closed fold), else "Needed first · not
+/// due for m", with neighbours that read the same merged; everything right
+/// of it reads "Waits on m". End cards take no heading of their own.
+fn column_headings(ix: &Index, cards: &[Card], m: &str) -> Vec<Heading> {
+    let ends = |c: &Card| matches!(c.kind, Kind::Further { .. } | Kind::Fewer { .. });
+    let mut columns: Vec<i32> = cards
+        .iter()
+        .filter(|c| c.column < 0 && !ends(c))
+        .map(|c| c.column)
+        .collect();
+    columns.sort();
+    columns.dedup();
+    let mut out: Vec<Heading> = Vec::new();
+    for column in columns {
+        let due = cards
+            .iter()
+            .filter(|c| c.column == column)
+            .any(|c| match (&c.kind, &c.node) {
+                (Kind::Done { .. }, _) => true,
+                (_, Some(n)) => ix.item(n).is_some_and(|i| i.due.iter().any(|d| d == m)),
+                _ => false,
+            });
+        let text = if due {
+            format!("Due for {m}")
+        } else {
+            format!("Needed first · not due for {m}")
+        };
+        match out.last_mut() {
+            Some(h) if h.text == text && h.to + 1 == column => h.to = column,
+            _ => out.push(Heading {
+                from: column,
+                to: column,
+                text,
+            }),
+        }
+    }
+    let right: Vec<i32> = cards.iter().filter(|c| c.column > 0).map(|c| c.column).collect();
+    if let (Some(&from), Some(&to)) = (right.iter().min(), right.iter().max()) {
+        out.push(Heading {
+            from,
+            to,
+            text: format!("Waits on {m}"),
+        });
+    }
+    out
 }
 
 fn summary(walk: &Walk, ix: &Index) -> String {
@@ -725,6 +794,13 @@ impl Graph {
             .max()
             .unwrap_or(0)
             .max(1);
+        // A milestone at the centre has its counts to show.
+        let least = if matches!(self.cards.get(self.centre).map(|c| &c.kind), Some(Kind::Milestone(_))) {
+            3
+        } else {
+            1
+        };
+        let rows = rows.max(least);
         rows as f32 * CARD_H + (rows - 1) as f32 * GAP
     }
 
@@ -1244,6 +1320,39 @@ pub mod tests {
         assert_eq!(folds[0].column, -3, "the leftmost column of items");
         assert!(g.edges.iter().all(|e| g.cards[e.from].column < g.cards[e.to].column));
         assert!(g.position("fewer-up").is_some() && g.position("further-up").is_none());
+    }
+
+    #[test]
+    fn around_a_milestone_the_columns_get_headings_from_what_they_hold() {
+        // v1: a and b due, b waits on a (so a sits further left, still due)
+        // and on n (not due: needed first); w waits on v1.
+        let s = snap(
+            vec![item("n", &[]), item("a", &["n"]), item("b", &["a"]), item("w", &["v1"])],
+            vec![],
+            vec![milestone("v1", "2099-01-01", false, &["a", "b"], &["w"])],
+        );
+        let centre = Node::Milestone("v1".into());
+        let up = depth(&s, &centre, true);
+        let g = build(&s, &centre, &Opts { up, ..Opts::default() }, today());
+        let headings: Vec<(i32, i32, &str)> = g.headings.iter().map(|h| (h.from, h.to, h.text.as_str())).collect();
+        assert_eq!(
+            headings,
+            [
+                (-3, -3, "Needed first · not due for v1"),
+                (-2, -1, "Due for v1"),
+                (1, 1, "Waits on v1"),
+            ]
+        );
+        assert!(matches!(&g.cards[g.centre].kind, Kind::Milestone(m) if m.counts.is_some()));
+        assert_eq!(
+            g.height(),
+            3.0 * CARD_H + 2.0 * GAP,
+            "a milestone centre is three rows tall"
+        );
+        assert!(
+            graph(&s, "b", &Opts::default()).headings.is_empty(),
+            "no headings around an item"
+        );
     }
 
     /// The real CLI, when ROADMAP_CLI names it: every item and milestone of
