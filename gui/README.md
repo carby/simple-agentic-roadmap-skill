@@ -12,8 +12,59 @@ page (`gui-item-page`), and the Milestones tab with a page per milestone
 (see [JSON output](../cli/docs/json.md)), and shows the queue: items in
 queue order, with gitk-style dependency lanes, milestone chips, tags and a
 preview strip. Enter on an item opens its page, and a milestone chip opens
-the milestone's. Releasing it, and then editing, come next. They are
-planned in the repo's [roadmap](../roadmap/README.md).
+the milestone's. It is released as prebuilt binaries (`gui-release`).
+Editing comes next, planned in the repo's [roadmap](../roadmap/README.md).
+
+## Installing
+
+Take the archive for your platform from the newest `gui-v` release on the
+[GUI's releases](https://github.com/carby/simple-agentic-roadmap-skill/releases?q=gui-v&expanded=true)
+(the repo's "latest release" is the CLI's), unpack it, and put
+`roadmap-gui` (`roadmap-gui.exe` on Windows) somewhere on your PATH.
+
+| Platform | Archive |
+|---|---|
+| Linux x86_64 | `roadmap-gui-<version>-linux-x86_64.tar.gz` |
+| macOS, Apple Silicon | `roadmap-gui-<version>-macos-arm64.tar.gz` |
+| Windows x86_64 | `roadmap-gui-<version>-windows-x86_64.zip` |
+
+Check the archive against the release's `SHA256SUMS`, in the folder you
+downloaded both to:
+
+```bash
+sha256sum -c --ignore-missing SHA256SUMS        # Linux
+shasum -a 256 -c --ignore-missing SHA256SUMS    # macOS
+```
+
+On Windows, compare `(Get-FileHash <archive>).Hash` in PowerShell with the
+archive's line in `SHA256SUMS`.
+
+**It needs the roadmap CLI, 3.0.0 or later,** since it reads and writes the
+roadmap only through it. Install it globally, `npm install -g
+simple-agentic-roadmap-skill`, or pin it in the repo. An older CLI makes the
+GUI show the CLI's own words in a banner, and nothing else.
+
+**Run it** inside a repo, `roadmap-gui`, or point it at one, `roadmap-gui
+PATH`. `--cli "<command>"` (or `ROADMAP_CLI`) names the CLI to run when
+`roadmap` isn't on PATH. Started from Finder, Explorer or a desktop
+launcher, it gets a short PATH that may miss a `roadmap` or `node` installed
+through nvm: give it `--cli "/absolute/path/to/roadmap"` there.
+
+What each platform needs:
+
+- **Linux:** x86_64 with glibc 2.35 or newer (Ubuntu 22.04, Debian 12 or
+  newer; not RHEL 9). It loads its window libraries at run time:
+  libxkbcommon, then Wayland (libwayland-client, libwayland-egl) or X11
+  (libX11, libXcursor, libXrandr, libXi, libxkbcommon-x11), and EGL or GL.
+  A desktop has them. Under WSL it opens through X11 (see
+  [Under WSL](#under-wsl)).
+- **macOS:** Apple Silicon only. The binary is unsigned, so macOS blocks it
+  at first: run `xattr -d com.apple.quarantine roadmap-gui`, or open it once
+  and allow it in System Settings › Privacy & Security › Open Anyway.
+- **Windows:** x86_64. The binary is unsigned, so SmartScreen warns: More
+  info › Run anyway. Known issues, for the roadmap's `gui-windows-polish`:
+  a console window opens beside the GUI, and a `node` the GUI started
+  through `npx` can outlive a timeout.
 
 ## Building and running
 
@@ -30,8 +81,8 @@ cargo run -- [PATH] [--cli "<command>"]
 - `--cli` names the roadmap CLI to run. You can also set `ROADMAP_CLI`.
   Without either, the GUI runs `roadmap` from PATH, which hands off to the
   copy the repo pins, or failing that `npx --no -- roadmap`. The CLI needs
-  `export`, which arrives in release 2.3.0. Until that is released, run this
-  repo's own build:
+  `export`, from release 3.0.0 on. Working on the GUI, run this repo's own
+  build of the CLI, so the two change together:
 
   ```bash
   (cd ../cli && npm run build) && cargo run -- --cli "node $PWD/../cli/bin/roadmap.js" ..
@@ -228,13 +279,13 @@ Branches and pull requests get no binaries.
 - The artifact is a zip, which drops the execute bit: on Linux and macOS,
   run `chmod +x roadmap-gui` first.
 - The macOS binary is unsigned. Run
-  `xattr -d com.apple.quarantine roadmap-gui`, or right-click it and choose
-  Open.
+  `xattr -d com.apple.quarantine roadmap-gui`, or allow it in System
+  Settings › Privacy & Security › Open Anyway.
 - CI checks only that each binary runs `--version`, not that its window
   opens.
 
-These are development builds. Releases come with the roadmap's
-`gui-release` item.
+These are development builds, for trying master between releases. See
+[Installing](#installing) for a release.
 
 ## What it does, and doesn't
 
