@@ -57,6 +57,7 @@ flowchart LR
     i_gui_check_panel["14 · Show check problems in the GUI"]
     i_check_missing_dir["15 · check fails on a --dir that holds no…"]
     i_gui_font["16 · Choose the GUI's font and text size"]
+    i_gui_windows_polish["17 · Windows polish for the GUI: no console…"]
   end
   subgraph b_later ["Later"]
     i_epics["3 · Epics: parent items that group others"]
@@ -76,7 +77,7 @@ flowchart LR
   i_gui_check_panel --> m_gui_edit
   m_gui_preview --> i_drop_mermaid
   classDef ready stroke-width: 3px
-  class i_gui_release,i_agent_behaviour_evals,i_openspec_command_parity,i_explore_command,i_help_without_command,i_handoff_override,i_json_write_results,i_close_body,i_check_missing_dir,i_gui_font ready
+  class i_gui_release,i_agent_behaviour_evals,i_openspec_command_parity,i_explore_command,i_help_without_command,i_handoff_override,i_json_write_results,i_close_body,i_check_missing_dir,i_gui_font,i_gui_windows_polish ready
   classDef later stroke-dasharray: 5 5
   class i_epics,i_standalone_binary,i_reach_command later
 ```
@@ -86,7 +87,7 @@ flowchart LR
 19. [Release the GUI as prebuilt binaries per platform](items/gui-release.md) — filed 2026-11-25<br>  **Due for:** GUI preview: the read-only view (2026-12-31)<br>  **Depends on:** [The GUI's frame in gui/: open a repo's roadmap through the CLI](archive/gui-scaffold.md) (shipped), [CI builds the GUI on Linux, macOS and Windows and keeps the binaries](archive/gui-ci-builds.md) (shipped)
 20. [Evals for how an agent uses the skill, not just for the script](items/agent-behaviour-evals.md) — filed 2026-09-25
 
-### Next (11)
+### Next (12)
 
 6. [Survey OpenSpec's CLI commands for ones the roadmap lacks](items/openspec-command-parity.md) — filed 2026-10-23<br>  **Depends on:** [Install and upgrade the skill through an npm package, like OpenSpec](archive/npm-installer.md) (shipped)
 7. [An explore command that turns a fuzzy problem into roadmap items](items/explore-command.md) — filed 2026-10-23
@@ -99,6 +100,7 @@ flowchart LR
 14. [Show check problems in the GUI](items/gui-check-panel.md) — filed 2026-11-25<br>  **Due for:** GUI editing: change the roadmap from the GUI (2027-02-28)<br>  **Depends on:** [JSON results from the write commands, and check --json](items/json-write-results.md), [The GUI's item page, with history and navigation](archive/gui-item-page.md) (shipped)
 15. [check fails on a --dir that holds no roadmap](items/check-missing-dir.md) — filed 2026-11-26<br>  **Depends on:** [A versioned JSON read interface a GUI can drive](archive/gui-read-interface.md) (shipped)
 16. [Choose the GUI's font and text size](items/gui-font.md) — filed 2026-11-26<br>  **Depends on:** [The GUI's frame in gui/: open a repo's roadmap through the CLI](archive/gui-scaffold.md) (shipped)
+17. [Windows polish for the GUI: no console window, no leftover processes](items/gui-windows-polish.md) — filed 2026-12-01
 
 ### Later (3)
 
