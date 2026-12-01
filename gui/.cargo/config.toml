@@ -1,0 +1,5 @@
+# The C runtime linked into the Windows binary, so roadmap-gui.exe starts on
+# a machine without the Visual C++ runtime installed. Every build gets it:
+# local, CI and the release (.github/workflows/gui-release.yml).
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

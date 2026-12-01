@@ -1,0 +1,166 @@
+name: GUI release
+
+# A GUI release starts with a pushed tag, `gui-vX.Y.Z` (or `gui-vX.Y.Z-rc.N`
+# for a trial). CI builds the binaries, and only when every one has built
+# does it create the release, with the archives and their checksums, and
+# publish it. So no GUI release is ever public without its binaries, and
+# none becomes the repo's latest release: `releases/latest` stays the CLI's,
+# which serves roadmap.zip. The CLI's own releases (`v` tags) are
+# release.yml's. See cli/CONTRIBUTING.md, "A GUI release".
+on:
+  push:
+    tags: ["gui-v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  # The tag names the version gui/Cargo.toml holds, so a release can't ship a
+  # binary that reports another version. A trial tag adds `-rc.N` to it, and
+  # its release is marked a prerelease.
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+      binary_version: ${{ steps.check.outputs.binary_version }}
+      prerelease: ${{ steps.check.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: check
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          binary="$(grep -m1 '^version = ' gui/Cargo.toml | sed -E 's/^version = "(.*)"$/\1/')"
+          version="${TAG#gui-v}"
+          if [ "$version" = "$binary" ]; then
+            prerelease=false
+          elif [[ "$version" =~ ^"$binary"-rc\.[0-9]+$ ]]; then
+            prerelease=true
+          else
+            echo "::error::$TAG doesn't match gui/Cargo.toml's version $binary: tag gui-v$binary, or gui-v$binary-rc.N for a trial"
+            exit 1
+          fi
+          {
+            echo "version=$version"
+            echo "binary_version=$binary"
+            echo "prerelease=$prerelease"
+          } >> "$GITHUB_OUTPUT"
+
+  # The release build per platform, packed into one folder per archive with
+  # the licence and a pointer to the install docs. Linux builds on the
+  # oldest runner there is, so the binary asks only for glibc 2.35. On
+  # Windows, gui/.cargo/config.toml links the C runtime statically.
+  build:
+    needs: check
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            name: linux-x86_64
+            exe: roadmap-gui
+          - os: macos-latest
+            name: macos-arm64
+            exe: roadmap-gui
+          - os: windows-latest
+            name: windows-x86_64
+            exe: roadmap-gui.exe
+    name: build (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: gui
+        shell: bash
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+      BINARY_VERSION: ${{ needs.check.outputs.binary_version }}
+      NAME: ${{ matrix.name }}
+      EXE: ${{ matrix.exe }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install the pinned Rust toolchain
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: gui
+          save-if: false
+      - run: cargo build --release --locked
+      - name: The binary runs and reports the version
+        run: |
+          out="$("target/release/$EXE" --version)"
+          echo "$out"
+          [ "$out" = "roadmap-gui $BINARY_VERSION" ]
+      - name: Pack it
+        run: |
+          dir="roadmap-gui-$VERSION-$NAME"
+          mkdir -p "dist/$dir"
+          cp "target/release/$EXE" ../LICENSE "dist/$dir/"
+          cat > "dist/$dir/README.txt" <<EOF
+          roadmap-gui $VERSION for $NAME: a gitk-style window onto a repo's roadmap.
+
+          It needs the roadmap CLI, 3.0.0 or later: npm install -g simple-agentic-roadmap-skill
+          Run it inside a repo, or give it a folder: roadmap-gui [PATH] [--cli "<command>"]
+
+          Installing, and what each platform needs:
+          https://github.com/${GITHUB_REPOSITORY}/blob/master/gui/README.md#installing
+          EOF
+          cd dist
+          if [ "$RUNNER_OS" = Windows ]; then
+            7z a -tzip "$dir.zip" "$dir" >/dev/null
+          else
+            # No ._* AppleDouble files from macOS's tar.
+            COPYFILE_DISABLE=1 tar -czf "$dir.tar.gz" "$dir"
+          fi
+          rm -r "$dir"
+          ls -l
+      - uses: actions/upload-artifact@v7
+        with:
+          name: roadmap-gui-${{ matrix.name }}
+          path: gui/dist/*
+          if-no-files-found: error
+
+  # Only once every platform has built: the checksums, then the release,
+  # created as a draft with everything attached and only then published.
+  publish:
+    needs: [check, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.ref_name }}
+      VERSION: ${{ needs.check.outputs.version }}
+      PRERELEASE: ${{ needs.check.outputs.prerelease }}
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: roadmap-gui-*
+          path: dist
+          merge-multiple: true
+      - name: Checksums
+        working-directory: dist
+        run: |
+          sha256sum roadmap-gui-* > SHA256SUMS
+          cat SHA256SUMS
+      - name: Release notes
+        run: |
+          cat > notes.md <<EOF
+          roadmap-gui $VERSION, a gitk-style window onto a repo's roadmap, as a
+          prebuilt binary for Linux x86_64 (glibc 2.35 or newer), macOS on Apple
+          Silicon, and Windows x86_64.
+
+          It drives the roadmap CLI, which it needs installed: 3.0.0 or later
+          (\`npm install -g simple-agentic-roadmap-skill\`). How to install it,
+          check it against SHA256SUMS, and what each platform needs:
+          [Installing](https://github.com/${GITHUB_REPOSITORY}/blob/${TAG}/gui/README.md#installing).
+
+          The binaries are unsigned. On Windows a console window opens beside
+          the GUI, and a \`node\` started through \`npx\` can outlive a timeout.
+          EOF
+      - name: Create the release, then publish it
+        run: |
+          flags=(--draft --latest=false --title "roadmap-gui $VERSION" --notes-file notes.md)
+          if [ "$PRERELEASE" = true ]; then flags+=(--prerelease); fi
+          gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag "${flags[@]}"
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest=false
