@@ -131,7 +131,7 @@ Each open item also has:
 
 `items` holds the open items in queue order, filtered by `--bucket`. Each one
 is its frontmatter plus `path`, which is relative to where you ran the
-command. Before 2.3.0, `list --json` printed the bare array that is now
+command. Before 3.0.0, `list --json` printed the bare array that is now
 `items`.
 
 ## The schema number

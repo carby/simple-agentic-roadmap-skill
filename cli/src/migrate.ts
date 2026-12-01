@@ -106,7 +106,7 @@ export const MIGRATIONS: Migration[] = [
   },
   {
     id: "milestone-list",
-    since: "2.3.0",
+    since: "3.0.0",
     summary: "an open item's `milestone` is a list, so it can name several",
     files: {
       "roadmap.toml": (text) =>

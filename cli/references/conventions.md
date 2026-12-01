@@ -55,7 +55,7 @@ with a title and a date. An item relates to a milestone in one of two ways:
 - `milestone = ["beta"]`: the item is **due for** beta, and ships by then.
   It may name several, `["beta", "v3"]`, when it has to land for each; the
   earliest one binds. An archived item may still name one as a bare string,
-  `"beta"`, from before 2.3.0.
+  `"beta"`, from before 3.0.0.
 - `depends_on = ["beta"]`: the item **waits on** beta, and doesn't start
   before it. `depends_on` mixes item and milestone ids freely.
 
