@@ -103,9 +103,8 @@ Releases use two kinds of tag:
 
 The tags serve the GitHub Action (`uses: carby/simple-agentic-roadmap-skill@v2`).
 They are the CLI's alone: the GUI's releases use `gui-vX.Y.Z` tags, which
-release.yml ignores. Create those with `gh release create --latest=false`, and
-leave them off the Marketplace, so `releases/latest` keeps serving the CLI's
-`roadmap.zip`.
+release.yml ignores (see [A GUI release](#a-gui-release)), so
+`releases/latest` keeps serving the CLI's `roadmap.zip`.
 The skill and the CLI are installed from npm, where the repo's lockfile pins
 the exact version.
 
@@ -158,3 +157,38 @@ Leave the old major tag on its last release.
 got stricter shows up as soon as someone upgrades. Say what changed about
 the rules in CHANGELOG.md, under **Upgrade notes** or **Rules**, and in the
 release notes. People read it before they bump the package.
+
+### A GUI release
+
+The GUI in `gui/` is released as prebuilt binaries on `gui-vX.Y.Z` tags,
+apart from the CLI. Pushing the tag is the whole release:
+`.github/workflows/gui-release.yml` builds Linux x86_64 (on Ubuntu 22.04,
+so glibc 2.35), macOS arm64 and Windows x86_64, and only once all three
+have built does it create the release with the archives and `SHA256SUMS`,
+publish it, and leave it off "latest".
+
+```bash
+# 0. A trial first, from the branch or master: the binaries, under a
+#    prerelease. Run the hand checks in gui/README.md (Tests) on them, then
+#    delete it, tag and all.
+git tag gui-v0.2.0-rc.1 && git push github gui-v0.2.0-rc.1
+gh release delete gui-v0.2.0-rc.1 --cleanup-tag --yes
+
+# 1. Bump `version` in gui/Cargo.toml, then the lockfile; the workflow
+#    refuses a tag that doesn't match it
+(cd gui && cargo update -p roadmap-gui)
+git commit -am "chore(gui): release 0.2.0"
+
+# 2. Tag it and push: CI does the rest
+git tag gui-v0.2.0
+git push github master gui-v0.2.0
+```
+
+- **Never create a GUI release by hand,** in the web UI least of all: "Set
+  as latest" is ticked there by default, which would take `releases/latest`
+  away from the CLI's `roadmap.zip`.
+- **If a build fails,** nothing is released: fix it and re-run the failed
+  jobs, or delete the tag (`git push github :refs/tags/gui-v0.2.0` and
+  `git tag -d gui-v0.2.0`) and push it again.
+- **The CLI comes first** when the GUI needs something from it: release
+  the CLI, then the GUI, and say in the GUI's README which CLI it needs.

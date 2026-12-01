@@ -9,6 +9,12 @@ passing `check` red.
 
 ## Unreleased
 
+**This is a major release, 3.0.0.** `check` is stricter about `milestone`,
+and `list --json` prints a different shape, so it gets a new floating tag:
+the action moves to `@v3`, and `@v2` stays on 2.2.0. Read the upgrade notes
+below, then change `uses: carby/simple-agentic-roadmap-skill@v2` to `@v3`
+when you upgrade.
+
 - **`export`** prints the whole roadmap as one JSON document, for the GUI
   and for scripts. It holds the open items in queue order and the archived
   ones, each with its frontmatter (parsed, and as written) and prose. It also has the milestones,
@@ -38,7 +44,7 @@ passing `check` red.
 - **Rules:** `[schema]` rejects a string `milestone` on an open item, and an
   empty list. `[depends]` rejects a milestone named twice, and checks every
   milestone in the list for being declared and not reached. Releases before
-  2.3.0 reject a list with `[schema]`: upgrade everyone, CI and the merge
+  3.0.0 reject a list with `[schema]`: upgrade everyone, CI and the merge
   driver included, before running `update`.
 - **Upgrade notes:** run `update`. Until you do, `check` fails on every open
   item that names a milestone.
@@ -48,8 +54,9 @@ passing `check` red.
   package.json sits in a subfolder), it kept walking up and could run a copy
   pinned in your home directory instead.
 - This repo is now a monorepo: the CLI and the skill moved into `cli/`, and a
-  GUI is coming in `gui/`. Nothing changes for users: the package, the skill
-  zip and `uses: carby/simple-agentic-roadmap-skill@v2` work as before.
+  GUI is in `gui/`, released on its own `gui-v` tags. Nothing changes for
+  users: the package and the skill zip work as before, and
+  `uses: carby/simple-agentic-roadmap-skill@v2` keeps running 2.x.
 
 ## 2.2.0 — 2026-11-14
 
