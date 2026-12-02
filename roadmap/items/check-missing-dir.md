@@ -2,7 +2,7 @@
 id = "check-missing-dir"
 title = "check fails on a --dir that holds no roadmap"
 bucket = "next"
-rank = 15
+rank = 5
 filed = 2026-11-26
 depends_on = ["gui-read-interface"]
 

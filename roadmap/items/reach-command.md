@@ -2,7 +2,7 @@
 id = "reach-command"
 title = "A reach command that marks a milestone reached"
 bucket = "later"
-rank = 6
+rank = 3
 filed = 2026-11-13
 blocked_on = "whether a one-line hand edit of roadmap.toml is enough, or agents need a command like close"
 depends_on = ["milestone-reached"]

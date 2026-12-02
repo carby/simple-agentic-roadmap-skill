@@ -2,7 +2,7 @@
 id = "epics"
 title = "Epics: parent items that group others"
 bucket = "later"
-rank = 3
+rank = 1
 filed = 2026-09-25
 depends_on = ["dependency-chaining"]
 blocked_on = "whether the roadmap grows past KISS to have a hierarchy of items"

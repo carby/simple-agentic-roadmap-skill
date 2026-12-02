@@ -42,26 +42,27 @@ work is done. **Close it in the same branch as the code**, so it moves to
 ```mermaid
 flowchart LR
   subgraph b_now ["Now"]
-    i_agent_behaviour_evals["20 · Evals for how an agent uses the skill…"]
+    i_json_write_results["1 · JSON results from the write commands…"]
+    i_close_body["2 · close requires --body and appends the…"]
+    i_gui_editing["3 · Edit from the GUI: context menu…"]
+    i_gui_check_panel["4 · Show check problems in the GUI"]
+    i_gui_windows_polish["5 · Windows polish for the GUI: no console…"]
+    i_gui_old_cli["6 · Name a CLI too old for the GUI, and…"]
+    i_agent_behaviour_evals["7 · Evals for how an agent uses the skill…"]
+    i_drop_mermaid["8 · Drop the Mermaid chart from the index"]
   end
   subgraph b_next ["Next"]
-    i_openspec_command_parity["6 · Survey OpenSpec's CLI commands for…"]
-    i_explore_command["7 · An explore command that turns a fuzzy…"]
-    i_help_without_command["8 · Bare roadmap prints its help, not an…"]
-    i_handoff_override["9 · Say when a global roadmap hands off to…"]
-    i_json_write_results["10 · JSON results from the write commands…"]
-    i_close_body["11 · close requires --body and appends the…"]
-    i_drop_mermaid["12 · Drop the Mermaid chart from the index"]
-    i_gui_editing["13 · Edit from the GUI: context menu…"]
-    i_gui_check_panel["14 · Show check problems in the GUI"]
-    i_check_missing_dir["15 · check fails on a --dir that holds no…"]
-    i_gui_font["16 · Choose the GUI's font and text size"]
-    i_gui_windows_polish["17 · Windows polish for the GUI: no console…"]
+    i_openspec_command_parity["1 · Survey OpenSpec's CLI commands for…"]
+    i_explore_command["2 · An explore command that turns a fuzzy…"]
+    i_help_without_command["3 · Bare roadmap prints its help, not an…"]
+    i_handoff_override["4 · Say when a global roadmap hands off to…"]
+    i_check_missing_dir["5 · check fails on a --dir that holds no…"]
+    i_gui_font["6 · Choose the GUI's font and text size"]
   end
   subgraph b_later ["Later"]
-    i_epics["3 · Epics: parent items that group others"]
-    i_standalone_binary["5 · Ship the CLI as a standalone binary…"]
-    i_reach_command["6 · A reach command that marks a milestone…"]
+    i_epics["1 · Epics: parent items that group others"]
+    i_standalone_binary["2 · Ship the CLI as a standalone binary…"]
+    i_reach_command["3 · A reach command that marks a milestone…"]
   end
   b_now ~~~ b_next ~~~ b_later
   i_json_write_results --> i_gui_editing
@@ -72,36 +73,39 @@ flowchart LR
   i_close_body --> m_gui_edit
   i_gui_editing --> m_gui_edit
   i_gui_check_panel --> m_gui_edit
+  i_gui_windows_polish --> m_gui_edit
+  i_gui_old_cli --> m_gui_edit
   classDef ready stroke-width: 3px
-  class i_agent_behaviour_evals,i_openspec_command_parity,i_explore_command,i_help_without_command,i_handoff_override,i_json_write_results,i_close_body,i_drop_mermaid,i_check_missing_dir,i_gui_font,i_gui_windows_polish ready
+  class i_json_write_results,i_close_body,i_gui_windows_polish,i_gui_old_cli,i_agent_behaviour_evals,i_drop_mermaid,i_openspec_command_parity,i_explore_command,i_help_without_command,i_handoff_override,i_check_missing_dir,i_gui_font ready
   classDef later stroke-dasharray: 5 5
   class i_epics,i_standalone_binary,i_reach_command later
 ```
 
-### Now (1)
+### Now (8)
 
-20. [Evals for how an agent uses the skill, not just for the script](items/agent-behaviour-evals.md) — filed 2026-09-25
+1. [JSON results from the write commands, and check --json](items/json-write-results.md) — filed 2026-11-25<br>  **Due for:** GUI editing: change the roadmap from the GUI (2027-02-28)<br>  **Depends on:** [A versioned JSON read interface a GUI can drive](archive/gui-read-interface.md) (shipped)
+2. [close requires --body and appends the outcome and reasoning itself](items/close-body.md) — filed 2026-11-25<br>  **Due for:** GUI editing: change the roadmap from the GUI (2027-02-28)
+3. [Edit from the GUI: context menu, dialogs and refusals](items/gui-editing.md) — filed 2026-11-25<br>  **Due for:** GUI editing: change the roadmap from the GUI (2027-02-28)<br>  **Depends on:** [JSON results from the write commands, and check --json](items/json-write-results.md), [close requires --body and appends the outcome and reasoning itself](items/close-body.md), [The GUI's item page, with history and navigation](archive/gui-item-page.md) (shipped)
+4. [Show check problems in the GUI](items/gui-check-panel.md) — filed 2026-11-25<br>  **Due for:** GUI editing: change the roadmap from the GUI (2027-02-28)<br>  **Depends on:** [JSON results from the write commands, and check --json](items/json-write-results.md), [The GUI's item page, with history and navigation](archive/gui-item-page.md) (shipped)
+5. [Windows polish for the GUI: no console window, no leftover processes](items/gui-windows-polish.md) — filed 2026-12-01<br>  **Due for:** GUI editing: change the roadmap from the GUI (2027-02-28)
+6. [Name a CLI too old for the GUI, and the copy that ran](items/gui-old-cli.md) — filed 2026-12-02<br>  **Due for:** GUI editing: change the roadmap from the GUI (2027-02-28)<br>  **Depends on:** [A versioned JSON read interface a GUI can drive](archive/gui-read-interface.md) (shipped)
+7. [Evals for how an agent uses the skill, not just for the script](items/agent-behaviour-evals.md) — filed 2026-09-25
+8. [Drop the Mermaid chart from the index](items/drop-mermaid.md) — filed 2026-11-12<br>  **Depends on:** [A versioned JSON read interface a GUI can drive](archive/gui-read-interface.md) (shipped), GUI preview: the read-only view (2026-12-31, reached 2026-12-02)
 
-### Next (12)
+### Next (6)
 
-6. [Survey OpenSpec's CLI commands for ones the roadmap lacks](items/openspec-command-parity.md) — filed 2026-10-23<br>  **Depends on:** [Install and upgrade the skill through an npm package, like OpenSpec](archive/npm-installer.md) (shipped)
-7. [An explore command that turns a fuzzy problem into roadmap items](items/explore-command.md) — filed 2026-10-23
-8. [Bare roadmap prints its help, not an error](items/help-without-command.md) — filed 2026-11-24
-9. [Say when a global roadmap hands off to the pinned copy, and allow skipping it](items/handoff-override.md) — filed 2026-11-24
-10. [JSON results from the write commands, and check --json](items/json-write-results.md) — filed 2026-11-25<br>  **Due for:** GUI editing: change the roadmap from the GUI (2027-02-28)<br>  **Depends on:** [A versioned JSON read interface a GUI can drive](archive/gui-read-interface.md) (shipped)
-11. [close requires --body and appends the outcome and reasoning itself](items/close-body.md) — filed 2026-11-25<br>  **Due for:** GUI editing: change the roadmap from the GUI (2027-02-28)
-12. [Drop the Mermaid chart from the index](items/drop-mermaid.md) — filed 2026-11-12<br>  **Depends on:** [A versioned JSON read interface a GUI can drive](archive/gui-read-interface.md) (shipped), GUI preview: the read-only view (2026-12-31, reached 2026-12-02)
-13. [Edit from the GUI: context menu, dialogs and refusals](items/gui-editing.md) — filed 2026-11-25<br>  **Due for:** GUI editing: change the roadmap from the GUI (2027-02-28)<br>  **Depends on:** [JSON results from the write commands, and check --json](items/json-write-results.md), [close requires --body and appends the outcome and reasoning itself](items/close-body.md), [The GUI's item page, with history and navigation](archive/gui-item-page.md) (shipped)
-14. [Show check problems in the GUI](items/gui-check-panel.md) — filed 2026-11-25<br>  **Due for:** GUI editing: change the roadmap from the GUI (2027-02-28)<br>  **Depends on:** [JSON results from the write commands, and check --json](items/json-write-results.md), [The GUI's item page, with history and navigation](archive/gui-item-page.md) (shipped)
-15. [check fails on a --dir that holds no roadmap](items/check-missing-dir.md) — filed 2026-11-26<br>  **Depends on:** [A versioned JSON read interface a GUI can drive](archive/gui-read-interface.md) (shipped)
-16. [Choose the GUI's font and text size](items/gui-font.md) — filed 2026-11-26<br>  **Depends on:** [The GUI's frame in gui/: open a repo's roadmap through the CLI](archive/gui-scaffold.md) (shipped)
-17. [Windows polish for the GUI: no console window, no leftover processes](items/gui-windows-polish.md) — filed 2026-12-01
+1. [Survey OpenSpec's CLI commands for ones the roadmap lacks](items/openspec-command-parity.md) — filed 2026-10-23<br>  **Depends on:** [Install and upgrade the skill through an npm package, like OpenSpec](archive/npm-installer.md) (shipped)
+2. [An explore command that turns a fuzzy problem into roadmap items](items/explore-command.md) — filed 2026-10-23
+3. [Bare roadmap prints its help, not an error](items/help-without-command.md) — filed 2026-11-24
+4. [Say when a global roadmap hands off to the pinned copy, and allow skipping it](items/handoff-override.md) — filed 2026-11-24
+5. [check fails on a --dir that holds no roadmap](items/check-missing-dir.md) — filed 2026-11-26<br>  **Depends on:** [A versioned JSON read interface a GUI can drive](archive/gui-read-interface.md) (shipped)
+6. [Choose the GUI's font and text size](items/gui-font.md) — filed 2026-11-26<br>  **Depends on:** [The GUI's frame in gui/: open a repo's roadmap through the CLI](archive/gui-scaffold.md) (shipped)
 
 ### Later (3)
 
-3. [Epics: parent items that group others](items/epics.md) — filed 2026-09-25<br>  **Blocked on:** whether the roadmap grows past KISS to have a hierarchy of items<br>  **Depends on:** [Dependency chaining between items](archive/dependency-chaining.md) (shipped)
-5. [Ship the CLI as a standalone binary, with Homebrew, like OpenSpec](items/standalone-binary.md) — filed 2026-11-05<br>  **Blocked on:** whether an install without Node is worth a per-platform release pipeline
-6. [A reach command that marks a milestone reached](items/reach-command.md) — filed 2026-11-13<br>  **Blocked on:** whether a one-line hand edit of roadmap.toml is enough, or agents need a command like close<br>  **Depends on:** [Mark milestones reached, and keep passed ones in depends_on](archive/milestone-reached.md) (shipped)
+1. [Epics: parent items that group others](items/epics.md) — filed 2026-09-25<br>  **Blocked on:** whether the roadmap grows past KISS to have a hierarchy of items<br>  **Depends on:** [Dependency chaining between items](archive/dependency-chaining.md) (shipped)
+2. [Ship the CLI as a standalone binary, with Homebrew, like OpenSpec](items/standalone-binary.md) — filed 2026-11-05<br>  **Blocked on:** whether an install without Node is worth a per-platform release pipeline
+3. [A reach command that marks a milestone reached](items/reach-command.md) — filed 2026-11-13<br>  **Blocked on:** whether a one-line hand edit of roadmap.toml is enough, or agents need a command like close<br>  **Depends on:** [Mark milestones reached, and keep passed ones in depends_on](archive/milestone-reached.md) (shipped)
 
 <!-- END INDEX -->
 

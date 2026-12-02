@@ -1,11 +1,12 @@
 +++
 id = "gui-check-panel"
 title = "Show check problems in the GUI"
-bucket = "next"
-rank = 14
+bucket = "now"
+rank = 4
 filed = 2026-11-25
 milestone = ["gui-edit"]
 depends_on = ["json-write-results", "gui-item-page"]
+updated = 2026-12-02
 +++
 
 Showing `check` problems in the GUI, as the notes in [gui-breakdown](../archive/gui-breakdown.md) settle it, from `check --json` ([json-write-results](json-write-results.md)).
