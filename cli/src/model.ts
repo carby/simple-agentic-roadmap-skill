@@ -129,12 +129,16 @@ export class Problem {
   readonly rule: string;
   readonly message: string;
   readonly line: number | null;
+  /** The other items and milestones the message names, for a GUI to link
+   * to. Not part of `key`: it says nothing the message doesn't. */
+  readonly ids: string[];
 
-  constructor(path: string, rule: string, message: string, line: number | null = null) {
+  constructor(path: string, rule: string, message: string, line: number | null = null, ids: string[] = []) {
     this.path = path;
     this.rule = rule;
     this.message = message;
     this.line = line;
+    this.ids = ids;
   }
 
   /** What makes two problems the same one, as the frozen dataclass compares them. */

@@ -18,3 +18,5 @@ Editing from the GUI, after the read-only view, as the notes in [gui-breakdown](
 - **A refused edit** shows the CLI's refusal word for word with its rule tag, plus a link to the item that blocks it, from [json-write-results](json-write-results.md). The GUI never suggests a fix.
 
 Done when every edit above works against this roadmap, and a refused move shows its refusal as described.
+
+**2026-12-02:** [json-write-results](json-write-results.md) gives every write command `--dry-run`, so "Rank above" greys out an item when `move <id> --above <other> --dry-run --json` is refused, rather than the GUI working the rules out itself. A refusal's `problems` name the blocking item in `id` or `ids`.

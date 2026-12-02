@@ -16,6 +16,8 @@ What changes:
 - `--body -` reads the text from stdin, so long prose doesn't depend on shell quoting.
 - SKILL.md's close workflow passes `--body` instead of telling agents to edit the prose by hand.
 
-A script that calls `close` without `--body` starts failing, so this ships as a major version (3.0.0) with an upgrade note in the CHANGELOG.
+A script that calls `close` without `--body` starts failing, so this ships as a major version with an upgrade note in the CHANGELOG.
+
+**2026-12-02:** 3.0.0 has shipped without this, and json-write-results goes out as 3.1.0, so this is 4.0.0, with its own floating `v4` tag.
 
 Done when `close` refuses without `--body`, writes the paragraph as above, reads stdin for `-`, SKILL.md and conventions.md say so, and tests cover each.

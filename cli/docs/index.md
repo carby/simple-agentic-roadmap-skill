@@ -35,8 +35,9 @@ short version.
 
 ## Scripting it
 
-- [JSON output](json.md): `export`, `list --json`, and the contract every
-  `--json` keeps
+- [JSON output](json.md): `export`, `list --json`, `check --json`, the
+  write commands' `--json` and `--dry-run`, and the contract every `--json`
+  keeps
 
 ## Elsewhere in the repo
 

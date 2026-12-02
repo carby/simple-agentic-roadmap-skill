@@ -194,7 +194,7 @@ for (const args of [
   ["list", "--bucket", "bogus", "--json"],
   ["list", "--json=x"],
   ["list", "--js", "--nope"],
-  ["check", "--json"],
+  ["index", "--json"],
   ["export", "--nope"],
 ]) {
   test(`a usage error with --json is a JSON document: ${args.join(" ")}`, () => {
@@ -271,20 +271,52 @@ test(`the documents keep the shape json-schema-${SCHEMA}.json records`, () => {
   git(detached, "add", "-A");
   git(detached, "commit", "-q", "-m", "roadmap");
   git(detached, "checkout", "-q", "--detach");
+  // An item filed by hand, without regenerating the index: README.md drifts.
+  const edited = rich();
+  write(join(edited, "roadmap", "items", "f.md"), itemText(openMeta({ id: "f", title: "F", bucket: "next", rank: 3 })));
   const observed = {
     export: shapes([plain, committed, detached].map((cwd) => exported(cwd)[0])),
     failure: shapes([
       JSON.parse(run(["list", "--json", "--bogus"], plain).stdout),
       JSON.parse(run(["list", "--json"], plain).stdout),
     ]),
+    write: shapes(
+      [
+        ["new", "f", "--title", "F", "--bucket", "next"],
+        ["move", "d", "--bucket", "now", "--rank", "1"],
+        ["move", "e", "--bucket", "next", "--dry-run"],
+        ["split", "a", "a2", "--title", "A2"],
+        ["close", "c", "--outcome", "shipped", "--as", "#7"],
+        ["close", "c", "--outcome", "declined"],
+        ["decide", "--title", "T", "--body", "Why."],
+        ["move", "c", "--bucket", "now", "--rank", "1"],
+      ].map((args) => JSON.parse(run([...args, "--json", "--date", "2026-12-05"], rich()).stdout)),
+    ),
+    check: shapes([
+      JSON.parse(run(["check", "--json"], rich()).stdout),
+      JSON.parse(
+        run(
+          ["check", "--json"],
+          rich({
+            "items/f.md": itemText(openMeta({ id: "f", title: "F", bucket: "next", rank: 2 }), "See [x](nope.md)."),
+          }),
+        ).stdout,
+      ),
+      JSON.parse(run(["check", "--json"], plain).stdout),
+      JSON.parse(run(["check", "--json"], edited).stdout),
+    ]),
   };
   const file = join(FIXTURES, `json-schema-${SCHEMA}.json`);
   // To record a new schema's shape, bump SCHEMA and run this test once with
-  // WRITE_JSON_SHAPE=1; never rewrite the file for a schema that has shipped.
+  // WRITE_JSON_SHAPE=1. For a schema that has shipped, a re-recording may only
+  // add kinds and key paths (check it by diff): never change a recorded one.
   if (process.env.WRITE_JSON_SHAPE) writeFileSync(file, `${JSON.stringify(observed, null, 2)}\n`);
   const recorded = JSON.parse(readFileSync(file, "utf8")) as typeof observed;
 
-  for (const kind of ["export", "failure"] as const) {
+  for (const kind of Object.keys(observed) as (keyof typeof observed)[]) {
+    assert.ok(kind in recorded, `${kind} documents have no recorded shape; record them with WRITE_JSON_SHAPE=1`);
+  }
+  for (const kind of Object.keys(recorded) as (keyof typeof observed)[]) {
     for (const [path, types] of Object.entries(recorded[kind])) {
       assert.equal(
         observed[kind][path],

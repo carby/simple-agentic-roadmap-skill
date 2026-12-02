@@ -7,6 +7,24 @@ notes** say what you have to do after `update`. Where a release changes the
 rules `check` enforces, it says so there, because a stricter rule can turn a
 passing `check` red.
 
+## Unreleased
+
+- **The write commands answer in JSON.** `new`, `move`, `split`, `close`
+  and `decide` take `--json`, and print one document saying what changed:
+  each item created, moved, shifted, closed or decided, with its place
+  before and after, and every file written or removed. A command refused
+  because it would break the roadmap answers with `rule: "refused"` and
+  each problem, its rule tag, the file it sits on and the items it names.
+  See [JSON output](docs/json.md#write-commands).
+- **`--dry-run`** on the same five commands runs every check and reports
+  the change, or the refusal, without writing anything.
+- **`check --json`** prints every problem with its rule tag, file, line,
+  and the item it belongs to, if any.
+- `list --json`'s `frontmatter` failure gives each problem's `id` and `ids`
+  too.
+
+Text output is unchanged.
+
 ## 3.0.0 — 2026-12-02
 
 **This is a major release, 3.0.0.** `check` is stricter about `milestone`,
