@@ -8,6 +8,7 @@ use std::thread;
 use eframe::egui;
 
 use crate::cli::{self, Env, Problem};
+use crate::edit::{Done, Write};
 use crate::locate::find_roadmap;
 use crate::queue;
 use crate::state::{Effect, Msg, State};
@@ -74,6 +75,23 @@ impl App {
                         ctx.request_repaint();
                     });
                 }
+                Effect::Write { seq, dir, write } => {
+                    let (tx, ctx, resolved) = (self.tx.clone(), self.ctx.clone(), cli::resolve(&self.env));
+                    thread::spawn(move || {
+                        let (status, result) = edit_answer(resolved, &dir, &write);
+                        let _ = tx.send(Msg::WriteDone { seq, status, result });
+                        ctx.request_repaint();
+                    });
+                }
+                Effect::Probe { epoch, dir, write } => {
+                    let (tx, ctx, resolved) = (self.tx.clone(), self.ctx.clone(), cli::resolve(&self.env));
+                    thread::spawn(move || {
+                        let key = write.key();
+                        let (_, result) = edit_answer(resolved, &dir, &write.dry_run());
+                        let _ = tx.send(Msg::ProbeDone { epoch, key, result });
+                        ctx.request_repaint();
+                    });
+                }
                 Effect::Watch(dir) => {
                     let (tx, ctx) = (self.tx.clone(), self.ctx.clone());
                     let watched = dir.clone();
@@ -91,6 +109,31 @@ impl App {
         let found = find_roadmap(&requested);
         self.send(Msg::Open { requested, found });
     }
+}
+
+/// Run a write and read its answer as a write result.
+fn edit_answer(
+    resolved: Result<cli::Cli, Vec<String>>,
+    dir: &Path,
+    write: &Write,
+) -> (Option<i32>, Result<Done, Problem>) {
+    let cli = match resolved {
+        Ok(cli) => cli,
+        Err(tried) => return (None, Err(Problem::Missing { tried })),
+    };
+    let (status, doc) = cli::write(&cli, dir, &write.args, write.stdin.as_deref(), cli::TIMEOUT);
+    let result = doc.and_then(|doc| {
+        Done::parse(doc.clone()).map_err(|error| Problem::BadSnapshot {
+            error,
+            raw: cli::RawOutput {
+                command: write.command(),
+                status,
+                stdout: doc.to_string(),
+                ..Default::default()
+            },
+        })
+    });
+    (status, result)
 }
 
 fn today() -> jiff::civil::Date {

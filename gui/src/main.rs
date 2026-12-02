@@ -4,6 +4,7 @@
 
 mod app;
 mod cli;
+mod edit;
 mod graph;
 mod lanes;
 mod locate;
