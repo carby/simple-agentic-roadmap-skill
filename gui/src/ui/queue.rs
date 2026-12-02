@@ -393,7 +393,7 @@ pub fn table(ui: &mut egui::Ui, state: &State, q: &Queue, view: &mut UiState, ac
             ui.spacing_mut().item_spacing.y = 0.0;
             area.show_rows(ui, ROW, q.rows.len(), |ui, range| {
                 for index in range {
-                    draw_row(
+                    let rect = draw_row(
                         ui,
                         state,
                         q,
@@ -403,6 +403,9 @@ pub fn table(ui: &mut egui::Ui, state: &State, q: &Queue, view: &mut UiState, ac
                         full.max(width),
                         actions,
                     );
+                    if selected == Some(index) {
+                        view.selected_rect = Some(rect);
+                    }
                 }
             })
         })
@@ -423,7 +426,7 @@ fn draw_row(
     cols: &Columns,
     width: f32,
     actions: &mut Vec<Action>,
-) {
+) -> Rect {
     let row = &q.rows[index];
     let mut chips: Vec<(Rect, Chip)> = Vec::new();
     let (rect, response) = ui.allocate_exact_size(vec2(width, ROW), Sense::CLICK);
@@ -523,6 +526,10 @@ fn draw_row(
         if response.double_clicked() {
             open_graph(&item.id, actions);
         }
+        if response.secondary_clicked() {
+            actions.push(Action::Msg(Msg::Select(Some(row.key()))));
+            actions.push(Action::Menu(item.id.clone()));
+        }
         response.on_hover_ui(|ui| hover(ui, state, item));
     }
     if selected {
@@ -534,6 +541,7 @@ fn draw_row(
             StrokeKind::Inside,
         );
     }
+    rect
 }
 
 /// Paints an item row's cells; returns each chip drawn, with where it is.

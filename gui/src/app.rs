@@ -207,6 +207,8 @@ impl eframe::App for App {
                     });
                 }
                 Action::Quit => ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close),
+                // Handled in `ui::draw`, which holds the view.
+                Action::Menu(_) => {}
             }
         }
     }

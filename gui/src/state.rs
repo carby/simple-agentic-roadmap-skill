@@ -959,6 +959,12 @@ impl State {
         self.probe_queue.clear();
     }
 
+    /// The dry runs' generation; answers from an older one are dropped.
+    #[cfg(test)]
+    pub fn probe_epoch(&self) -> u64 {
+        self.probe_epoch
+    }
+
     /// Whether edits are possible now, or why not, in words.
     pub fn edit_blocker(&self, archived: bool) -> Option<String> {
         if archived {
