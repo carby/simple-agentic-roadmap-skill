@@ -12,12 +12,13 @@ append-only. See [`README.md`](README.md).
 
 ### Milestones (2)
 
-- **GUI editing: change the roadmap from the GUI** — 2027-02-28: 2 shipped
+- **GUI editing: change the roadmap from the GUI** — 2027-02-28: 3 shipped
 - **GUI preview: the read-only view** — 2026-12-31: 7 shipped
 
-### 2026-12 (3)
+### 2026-12 (4)
 
 - **shipped** [close takes a reason, and writes the closing paragraph itself](archive/close-body.md) — closed 2026-12-02 as `#52` — for GUI editing: change the roadmap from the GUI (2027-02-28) — changed from the plan
+- **shipped** [Edit from the GUI: context menu, dialogs and refusals](archive/gui-editing.md) — closed 2026-12-02 as `#52` — for GUI editing: change the roadmap from the GUI (2027-02-28) — as planned
 - **shipped** [Release the GUI as prebuilt binaries per platform](archive/gui-release.md) — closed 2026-12-02 as `#50, gui-v0.1.0` — for GUI preview: the read-only view (2026-12-31)
 - **shipped** [JSON results from the write commands, and check --json](archive/json-write-results.md) — closed 2026-12-02 as `#52` — for GUI editing: change the roadmap from the GUI (2027-02-28) — as planned
 

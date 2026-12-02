@@ -1,12 +1,14 @@
 +++
 id = "gui-editing"
 title = "Edit from the GUI: context menu, dialogs and refusals"
-bucket = "now"
-rank = 3
 filed = 2026-11-25
 milestone = ["gui-edit"]
 depends_on = ["json-write-results", "close-body", "gui-item-page"]
 updated = 2026-12-02
+closed = 2026-12-02
+outcome = "shipped"
+shipped_as = "#52"
+reason = "as-planned"
 +++
 
 Editing from the GUI, after the read-only view, as the notes in [gui-breakdown](../archive/gui-breakdown.md) settle it. Every edit runs a CLI command and then reloads; the GUI never writes a file itself.
@@ -20,3 +22,5 @@ Editing from the GUI, after the read-only view, as the notes in [gui-breakdown](
 Done when every edit above works against this roadmap, and a refused move shows its refusal as described.
 
 **2026-12-02:** [json-write-results](../archive/json-write-results.md) gives every write command `--dry-run`, so "Rank above" greys out an item when `move <id> --above <other> --dry-run --json` is refused, rather than the GUI working the rules out itself. A refusal's `problems` name the blocking item in `id` or `ids`.
+
+**2026-12-02: shipped in #52, as planned.** Move, rank above, split and close from a context menu and an Item menu, run through the CLI's --json and --dry-run results, with refusals shown word for word. Mac shortcuts are spelled Cmd+..., since the bundled fonts can't draw the symbols. Checked by hand against a 3.1.0 CLI on 2026-12-02.
