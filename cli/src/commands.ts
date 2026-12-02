@@ -2,28 +2,37 @@
  * the Python CLI of 1.x, prints what it printed, and returns the exit status. */
 
 import { spawnSync } from "node:child_process";
-import { mkdirSync, unlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { editFrontmatter, itemText } from "./edit.ts";
 import { appendOnlyProblems, committedDate, lastCommits } from "./git.ts";
 import { type Change, dirPath, emit, JsonFailure, problemDoc, RefusalError, snapshot } from "./json.ts";
 import {
   BUCKETS,
+  type CloseFlag,
   DECISIONS_INTRO,
+  DEFAULT_REASON,
   DONE_BEGIN,
   DONE_END,
   FrontmatterError,
   INDEX_BEGIN,
   INDEX_END,
   type Item,
+  isOutcome,
+  isReason,
   load,
   MERGE_STANDIN,
   type Meta,
   type Milestone,
   markdownFiles,
+  OUTCOMES,
   PLACEHOLDER,
   type Problem,
   parse,
   QUEUE_FIELDS,
+  REASON_SPECS,
+  REASONS,
+  type Reason,
+  type ReasonSpec,
   type Roadmap,
   SLUG,
   UsageError,
@@ -568,16 +577,102 @@ export function cmdMove(rm: Roadmap, args: Args): number {
   return finish(rm, args, "move", item.id, lines, changes, written);
 }
 
+/** The reason a close gives: --reason, or --outcome's default. Both must agree
+ * when both are given, and one of them is needed, so a forgotten flag never
+ * closes shipped work as declined. */
+function closeReason(args: Args): Reason {
+  const outcome: string | null = args.outcome;
+  const given: string | null = args.reason;
+  if (given === null && outcome === null) throw new UsageError("give --reason, or --outcome shipped|declined");
+  if (given === null) {
+    if (!isOutcome(outcome)) throw new UsageError(`--outcome ${repr(outcome)} is not one of ${OUTCOMES.join(", ")}`);
+    return DEFAULT_REASON[outcome];
+  }
+  if (!isReason(given)) throw new UsageError(`--reason ${repr(given)} is not one of ${REASONS.join(", ")}`);
+  const implied = REASON_SPECS[given].outcome;
+  if (outcome !== null && outcome !== implied) {
+    throw new UsageError(`--reason ${given} means ${implied}, not ${repr(outcome)}; drop --outcome`);
+  }
+  return given;
+}
+
+const CLOSE_FLAGS: Record<CloseFlag, string> = { as: "shipped_as", note: "note", by: "by" };
+
+/** --note's text: the argument, or stdin for `-`. Never empty. */
+function closeNote(args: Args): string | null {
+  if (args.note === null) return null;
+  let note = String(args.note);
+  if (note === "-") {
+    if (process.stdin.isTTY) throw new UsageError("--note - reads the note from stdin, which is a terminal");
+    note = readFileSync(0, "utf8");
+  }
+  note = note.trim();
+  if (!note) throw new UsageError("--note is empty");
+  return note;
+}
+
+/** The paragraph a close appends: the date and what happened, in bold, then
+ * the note. Items are named by id, not linked: an archived entry is never
+ * relinked, so a link to an open item would break when that item closes.
+ * done.md, which is regenerated, carries the links. */
+function closingParagraph(day: Day, reason: Reason, args: Args, note: string | null): string {
+  const spec: ReasonSpec = REASON_SPECS[reason];
+  let lead = spec.outcome === "shipped" ? `shipped${args.shipped_as ? ` in ${args.shipped_as}` : ""}` : "declined";
+  if (reason === "superseded") lead += `, superseded by \`${args.by}\``;
+  else if (spec.words) lead += `, ${spec.words}`;
+  if (args.rest) lead += `; the rest continues in \`${args.rest}\``;
+  return `**${day}: ${lead}.**${note ? ` ${note}` : ""}`;
+}
+
 export function cmdClose(rm: Roadmap, args: Args): number {
   const item = openItem(rm, args.id);
-  const assign: Meta = { closed: today(args), outcome: args.outcome };
+  const reason = closeReason(args);
+  const spec: ReasonSpec = REASON_SPECS[reason];
+  const outcome = spec.outcome;
+  for (const flag of spec.needs) {
+    if (!args[CLOSE_FLAGS[flag]]) throw new UsageError(`--reason ${reason} needs --${flag}`);
+  }
+  for (const flag of Object.keys(CLOSE_FLAGS) as CloseFlag[]) {
+    if (args[CLOSE_FLAGS[flag]] && !spec.needs.includes(flag) && !spec.takes.includes(flag)) {
+      throw new UsageError(`--reason ${reason} doesn't take --${flag}`);
+    }
+  }
+  const note = closeNote(args);
+  const [items, archived] = load(rm);
+  const byId = byIdOf([...items, ...archived]);
+  if (args.by) {
+    const by = byId.get(args.by);
+    if (args.by === item.id) throw new UsageError(`${args.id} can't be superseded by itself`);
+    if (!by || (by.archived && by.meta.outcome !== "shipped")) {
+      throw new UsageError(`--by ${repr(args.by)} must name an open item, or an archived one that shipped`);
+    }
+  }
+  if (args.rest) {
+    const rest = byId.get(args.rest);
+    if (args.rest === item.id || !rest || rest.archived) {
+      throw new UsageError(`--rest ${repr(args.rest)} must name another open item, which carries on the rest`);
+    }
+  }
+
+  const day = today(args);
+  const assign: Meta = { closed: day, outcome };
   if (args.shipped_as) assign.shipped_as = args.shipped_as;
+  // A default reason isn't written, so a plain close reads the same to a CLI
+  // from before reasons, and to one after.
+  if (reason !== DEFAULT_REASON[outcome]) assign.reason = reason;
+  if (args.by) assign.superseded_by = args.by;
+  if (args.rest) assign.continued_in = args.rest;
   const target = join(rm.archiveDir, name(item.path));
   if (exists(target)) throw new UsageError(`${target} already exists; ids are never reused`);
 
   const moves = new Map([[item.path, target]]);
   let text = editFrontmatter(item.path, { remove: QUEUE_FIELDS, assign });
   text = retargetLinks(text, parent(item.path), parent(target), moves);
+  // An old-style --outcome close without a note writes what it always wrote.
+  if (args.reason !== null || note !== null) {
+    text = `${text.trimEnd()}\n\n${closingParagraph(day, reason, args, note)}\n`;
+  }
+  const as = reason === DEFAULT_REASON[outcome] ? outcome : `${outcome} (${reason})`;
   const closed = parse(target, true, text);
   refuseIfBreaking(
     rm,
@@ -587,7 +682,7 @@ export function cmdClose(rm: Roadmap, args: Args): number {
     ]),
     "close",
     args.id,
-    `closing ${args.id} as ${args.outcome}`,
+    `closing ${args.id} as ${as}`,
   );
 
   // Links into the moved file from open items and the README follow it.
@@ -619,8 +714,8 @@ export function cmdClose(rm: Roadmap, args: Args): number {
     }
     if (before !== after) lines.push(`Updated links in ${path}.`);
   }
-  lines.push(`Closed ${args.id} as ${args.outcome}: ${target}.`);
-  if (args.outcome === "shipped" && !args.shipped_as) {
+  lines.push(`Closed ${args.id} as ${as}: ${target}.`);
+  if (outcome === "shipped" && !args.shipped_as) {
     const note =
       "No --as given, so done.md doesn't say what it shipped as. The archive is append-only, so pass it next time.";
     lines.push(note);
@@ -632,8 +727,11 @@ export function cmdClose(rm: Roadmap, args: Args): number {
     path: dirPath(rm, target),
     before: place(item),
     after: null,
-    outcome: args.outcome,
+    outcome,
+    reason,
     shipped_as: args.shipped_as ?? null,
+    superseded_by: args.by ?? null,
+    continued_in: args.rest ?? null,
     date: assign.closed,
   };
   return finish(rm, args, "close", item.id, lines, [closedChange], written, [item.path]);

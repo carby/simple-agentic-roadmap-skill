@@ -8,17 +8,22 @@ import {
   CLOSED_OPTIONAL,
   CLOSED_REQUIRED,
   DATE_FIELDS,
+  DEFAULT_REASON,
   DONE_BEGIN,
   DONE_END,
   INDEX_BEGIN,
   INDEX_END,
   type Item,
+  isOutcome,
+  isReason,
   type Milestone,
   OPEN_OPTIONAL,
   OPEN_REQUIRED,
   OUTCOMES,
   Problem,
   QUEUE_FIELDS,
+  REASON_SPECS,
+  REASONS,
   type Roadmap,
   SLUG,
   STRING_FIELDS,
@@ -37,6 +42,7 @@ export function validate(rm: Roadmap, items: Item[], archived: Item[]): Problem[
   for (const item of everything) {
     problems.push(
       ...schemaProblems(item),
+      ...reasonProblems(item),
       ...dateProblems(item),
       ...bodyProblems(item),
       ...refProblems(item, rm),
@@ -103,6 +109,35 @@ function schemaProblems(item: Item): Problem[] {
     problems.push(`outcome ${repr(item.meta.outcome)} is not one of ${OUTCOMES.join(", ")}`);
   }
   return problems.map((message) => new Problem(item.path, "schema", message));
+}
+
+/** Why an archived item closed, when it isn't its outcome's default. Only
+ * the shape is checked: what superseded_by and continued_in name is history,
+ * as depends_on is, and an archived file can't be edited to follow a rename. */
+export function reasonProblems(item: Item): Problem[] {
+  if (!item.archived) return [];
+  const meta = item.meta;
+  const problems: [string, string[]][] = [];
+  const reason = meta.reason;
+  if ("reason" in meta && typeof reason === "string") {
+    if (!isReason(reason)) {
+      problems.push([`reason ${repr(reason)} is not one of ${REASONS.join(", ")}`, []]);
+    } else if (isOutcome(meta.outcome)) {
+      const outcome = REASON_SPECS[reason].outcome;
+      if (outcome !== meta.outcome) {
+        problems.push([`reason ${repr(reason)} means ${outcome}, but outcome is ${repr(meta.outcome)}`, []]);
+      } else if (DEFAULT_REASON[meta.outcome] === reason) {
+        problems.push([`reason ${repr(reason)} is the default for ${meta.outcome}; leave it out`, []]);
+      }
+    }
+  }
+  const by = meta.superseded_by;
+  if (reason === "superseded" && !("superseded_by" in meta)) {
+    problems.push(["a superseded item names what superseded it in superseded_by", []]);
+  } else if ("superseded_by" in meta && reason !== "superseded") {
+    problems.push(['superseded_by belongs to reason = "superseded"', typeof by === "string" && by.trim() ? [by] : []]);
+  }
+  return problems.map(([message, ids]) => new Problem(item.path, "reason", message, null, ids));
 }
 
 /** The one entry criterion a field can carry. Later is for the undecided,

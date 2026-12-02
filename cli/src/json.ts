@@ -6,7 +6,7 @@
  * test/fixtures/json-schema-<SCHEMA>.json holds the shape the tests keep. */
 
 import { gitStatus, lastCommits } from "./git.ts";
-import { type Item, load, type Problem, type Roadmap, UsageError, VERSION } from "./model.ts";
+import { type Item, load, type Problem, type Roadmap, reasonOf, UsageError, VERSION } from "./model.ts";
 import { parent, relpath, resolve, stem } from "./pathlib.ts";
 import { cmp, Float, isDict, jsonDumps } from "./py.ts";
 import { awaited, byIdOf, dependsOn, dueIds, positionKey, waitsOf } from "./rules.ts";
@@ -185,7 +185,7 @@ export function snapshot(rm: Roadmap, ctx: JsonContext): Record<string, unknown>
       const waits = waitsOf(item, byId, rm.milestones);
       return { ...common(item), state: waits.state, waits_on: { items: waits.items, milestones: waits.milestones } };
     }),
-    archived: archived.map(common),
+    archived: archived.map((item) => ({ ...common(item), reason: reasonOf(item.meta) })),
     unreadable,
   };
 }

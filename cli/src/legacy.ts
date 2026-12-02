@@ -91,6 +91,56 @@ It checks that:
 - every \`refs\` entry and every relative link resolves in the tree
 - this index and \`done.md\` match what the generator renders
 `,
+    // 3.0.0 to 3.1.0
+    `## Working on this
+
+\`\`\`bash
+npx --no -- roadmap new <id> --title "..." --bucket now   # file an item
+npx --no -- roadmap move <id> --bucket now                # reprioritise (lands above its dependents, else at the bottom)
+npx --no -- roadmap move <id> --rank 1                    # re-rank (or --above <id>); the items it passes shift
+npx --no -- roadmap close <id> --outcome shipped --as <change-or-pr>   # in the same branch as the code
+npx --no -- roadmap decide --title "..." --body "..."      # log a decision that belongs to no single item
+npx --no -- roadmap review                                # passed milestones and stale items (by hand, not in CI)
+npx --no -- roadmap split <id> <new-id> --title "..."      # an item that turned out to be two pieces of work
+npx --no -- roadmap list [--json]                         # the open items in queue order
+npx --no -- roadmap index                                 # regenerate this index and done.md
+npx --no -- roadmap check                                 # what CI runs
+\`\`\`
+
+\`check\` runs in CI, so a broken roadmap fails the build instead of rotting.
+It checks that:
+- every item's frontmatter is well-formed TOML carrying only known fields
+- each bucket's entry criterion actually holds
+- every dependency exists, wasn't declined, and comes first
+- every \`refs\` entry and every relative link resolves in the tree
+- this index and \`done.md\` match what the generator renders
+
+`,
+    // 3.0.0 to 3.1.0
+    `## Working on this
+
+\`\`\`bash
+roadmap new <id> --title "..." --bucket now   # file an item
+roadmap move <id> --bucket now                # reprioritise (lands above its dependents, else at the bottom)
+roadmap move <id> --rank 1                    # re-rank (or --above <id>); the items it passes shift
+roadmap close <id> --outcome shipped --as <change-or-pr>   # in the same branch as the code
+roadmap decide --title "..." --body "..."      # log a decision that belongs to no single item
+roadmap review                                # passed milestones and stale items (by hand, not in CI)
+roadmap split <id> <new-id> --title "..."      # an item that turned out to be two pieces of work
+roadmap list [--json]                         # the open items in queue order
+roadmap index                                 # regenerate this index and done.md
+roadmap check                                 # what CI runs
+\`\`\`
+
+\`check\` runs in CI, so a broken roadmap fails the build instead of rotting.
+It checks that:
+- every item's frontmatter is well-formed TOML carrying only known fields
+- each bucket's entry criterion actually holds
+- every dependency exists, wasn't declined, and comes first
+- every \`refs\` entry and every relative link resolves in the tree
+- this index and \`done.md\` match what the generator renders
+
+`,
   ],
   "### Closing is not scaffolding": [
     `### Closing is not scaffolding
@@ -173,6 +223,32 @@ updated = 2026-09-06    # optional; when the item was last re-argued (set by \`m
 gate = "..."            # optional; the bar the work has to clear
 blocked_on = "..."      # required for \`later\` (unless a dependency is), forbidden elsewhere
 milestone = "beta"      # optional; the milestone it is due for, declared in roadmap.toml
+depends_on = ["other"]  # optional; item or milestone ids that must come first (keep it above [refs])
+supersedes = "old"      # optional; the declined item this one tries again
+
+[refs]                  # optional; each entry is checked to exist
+files = ["src/app.py"]  # other kinds are declared in roadmap.toml
++++
+\`\`\`
+
+\`close\` removes \`bucket\`, \`rank\` and \`blocked_on\`, and adds
+\`closed = <date>\`, \`outcome = "shipped" | "declined"\`, and optionally
+\`shipped_as = "..."\`.
+`,
+    // 3.0.0 to 3.1.0
+    `### Frontmatter
+
+\`\`\`toml
++++
+id = "matches-the-filename"
+title = "One line, rendered into the index"
+bucket = "now"          # now | next | later
+rank = 1                # unique within the bucket, most valuable first
+filed = 2026-09-06      # a bare TOML date, not a string
+updated = 2026-09-06    # optional; when the item was last re-argued (set by \`move\` to another bucket)
+gate = "..."            # optional; the bar the work has to clear
+blocked_on = "..."      # required for \`later\` (unless a dependency is), forbidden elsewhere
+milestone = ["beta"]    # optional; the milestones it is due for, declared in roadmap.toml
 depends_on = ["other"]  # optional; item or milestone ids that must come first (keep it above [refs])
 supersedes = "old"      # optional; the declined item this one tries again
 

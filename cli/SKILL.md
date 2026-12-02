@@ -24,7 +24,7 @@ file it as a roadmap item instead of improvising it in the files.
 | `move <id> <bucket>` | Run `move`. For `later`, ask what decision it is blocked on. |
 | `move <id> <rank>` or `move <id> above <other>` | Run `move --rank` or `move --above`. |
 | `split <id>` | Agree the new part's id and title with the user. Run `split`, write the new item's prose, narrow the original's prose to the part it keeps, then run `check`. |
-| `close <id> [reason]` | Ask whether it shipped or was declined, unless that is clear. Add the outcome and reasoning to the item's prose *before* running `close`, because after that it is append-only. Then run `check`. |
+| `close <id> [reason]` | Agree with the user which reason it closed for (see Workflows), whether part of it continues in another open item (`--rest`), and what the reason needs. Pass the reasoning as `--note`, even with the defaults: `close` appends it to the prose with the date and outcome, and after that the entry is append-only. Then run `check`. |
 | `decide <decision>` | Draft a one-line title and the reasoning (why, and what it rules out), and confirm them with the user. Then run `decide` and `check`. A decision about a single item goes in that item's prose instead. |
 | `review` | Run `review` and report what it found. Suggest a fix for each (a `move`, a new milestone date, marking a milestone `reached`, a `close`), but make none unasked. |
 | `check` | Run `check`. Fix what can be fixed (run `index` for `[generated]`), and report the rest. |
@@ -109,8 +109,9 @@ link the two attempts.
 | File an item | `roadmap new <id> --title "..." --bucket now [--gate "..."] [--depends-on <id>] [--milestone <id>] [--supersedes <declined-id>] [--ref files:path]`, then replace the placeholder body with the argument. `--depends-on` and `--milestone` repeat: an item can be due for several milestones |
 | File an undecided item | `roadmap new <id> --title "..." --bucket later --blocked-on "the open question"` |
 | Reprioritise an item | `roadmap move <id> --bucket next` (add `--blocked-on "..."` for `later`). It lands just above the items there that depend on it, shifting them down, or else at the bottom. To place it elsewhere, or to re-rank it within its bucket, add `--rank <n>` or `--above <other-id>` (which also takes the other item's bucket); the items it passes shift a rank. It refuses a move that would put an item ahead of its dependencies. A move to another bucket sets `updated`. |
-| Close shipped work | `roadmap close <id> --outcome shipped --as <pr-or-change>`, **in the same branch as the code**, so it moves to done.md when that merges. Always pass `--as`: the archive is append-only, so it can't be added later |
-| Close declined work | `roadmap close <id> --outcome declined` |
+| Close shipped work | `roadmap close <id> --reason completed\|as-planned\|changed --as <pr-or-change> --note "..."`, **in the same branch as the code**, so it moves to done.md when that merges. Always pass `--as`: the archive is append-only, so it can't be added later. `changed` (it shipped, but differently) needs the note |
+| Close declined work | `roadmap close <id> --reason rejected\|not-worth-it\|obsolete --note "why"`, or `--reason superseded --by <id>` when another item does it now. Every declined reason should carry a note saying why |
+| Hand the rest of an item on | add `--rest <open-id>` to any close: that item carries on what this one didn't cover |
 | Record a decision that belongs to no single item | `roadmap decide --title "..." --body "why, and what it rules out"`. A decision about one item goes in that item's prose. To reverse a decision, record a new one that says so. |
 | Regenerate the indexes after a hand edit | `roadmap index` |
 | Resolve a merge of two roadmap branches | For a conflict in a generated block, take either side and run `index`. For `[rank]` (both branches filed into the same bucket), run `index --renumber`. A `merge-driver` can take the generated blocks automatically; see references/conventions.md. |
