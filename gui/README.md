@@ -2,8 +2,8 @@
 
 A graphical client for the roadmap, modelled on gitk. Launched from inside a
 repo, it shows that repo's `roadmap/`. It reads and writes only through the
-`roadmap` CLI in [`../cli/`](../cli/README.md), keeps no state of its own
-between runs, and never commits.
+`roadmap` CLI in [`../cli/`](../cli/README.md), never writes a file itself,
+keeps no state of its own between runs, and never commits.
 
 So far it has the frame (the roadmap's `gui-scaffold` item), the Queue
 tab (`gui-queue`), the dependency graph (`gui-dependency-graph`), the item
@@ -12,8 +12,9 @@ page (`gui-item-page`), and the Milestones tab with a page per milestone
 (see [JSON output](../cli/docs/json.md)), and shows the queue: items in
 queue order, with gitk-style dependency lanes, milestone chips, tags and a
 preview strip. Enter on an item opens its page, and a milestone chip opens
-the milestone's. It is released as prebuilt binaries (`gui-release`).
-Editing comes next, planned in the repo's [roadmap](../roadmap/README.md).
+the milestone's. It is released as prebuilt binaries (`gui-release`). It
+edits too (`gui-editing`): a context menu moves, ranks, splits and closes
+items, each through one CLI command (see [Editing](#editing)).
 
 ## Installing
 
@@ -40,7 +41,7 @@ On Windows, compare `(Get-FileHash <archive>).Hash` in PowerShell with the
 archive's line in `SHA256SUMS`.
 
 **It needs the roadmap CLI, 3.0.0 or later,** since it reads and writes the
-roadmap only through it. Install it globally, `npm install -g
+roadmap only through it; editing needs 3.1.0 or later. Install it globally, `npm install -g
 simple-agentic-roadmap-skill`, or pin it in the repo. An older CLI makes the
 GUI show the CLI's own words in a banner, and nothing else.
 
@@ -102,8 +103,10 @@ cargo run -- [PATH] [--cli "<command>"]
 | Alt+← Alt+→ | Back and forward, through the queue and the pages |
 | Ctrl+1, Ctrl+2 | The Queue tab, the Milestones tab |
 | A click on a ◆ chip | Open that milestone's page |
-| F5 | Reload: run `export` again |
+| F5 | Reload: run `export` again. During an edit, once the edit returns |
 | File › Open folder… | Open another repo or roadmap folder |
+| Right-click, Shift+F10, the Menu key | The selection's context menu (see [Editing](#editing)); on a Mac, fn+Shift+F10 |
+| Ctrl+Shift+C (⌘⇧C) | Copy the selected item's id, here and on its page |
 
 ## The Queue tab
 
@@ -287,6 +290,43 @@ Branches and pull requests get no binaries.
 These are development builds, for trying master between releases. See
 [Installing](#installing) for a release.
 
+## Editing
+
+Every edit is one CLI command with `--json`; the GUI never writes a file
+itself. Right-click a row (or the item page's header), press Shift+F10 or
+the Menu key, or use the **Item** menu:
+
+- **Move to bucket ›** Now and Next run at once; **Later…** asks what
+  decision it is blocked on.
+- **Rank above…** lists every other open item. Each is dry-run with `move
+  --above --dry-run`, the highlighted one first and three at a time, and
+  greyed with the CLI's reason when it can't go above. The run itself has the
+  last word.
+- **Split…** asks for the new id and title.
+- **Close…** offers the seven reasons `close --reason` takes, under Shipped
+  and Declined, and asks only for what the chosen one needs. It previews the
+  paragraph the CLI will append, from a dry run, and passes the note on
+  stdin (`--note -`). Enter makes a new line in the note; Ctrl+Enter (⌘↩)
+  closes.
+
+Each dialog shows the command it will run. Esc or Cancel closes it without
+running anything, and the run button waits until the required fields are
+filled. While the command runs the dialog stays open, read-only, every other
+edit is off, and after 300 ms the status bar says what is running. When it
+returns the GUI reloads; the files it wrote don't raise "Files changed on
+disk". The status bar then says what changed: a move keeps where the item
+was ("was Now·3"), so it can be put back by hand.
+
+**A refused edit** shows the CLI's refusal word for word, each problem as
+`[rule] message`, with the command and its exit status, and a button to open
+each item it names. OK or Esc returns to the dialog with everything still
+filled in. The GUI never suggests a fix: the rules are the CLI's.
+
+The edit dialogs and the refusal are modal, and while one shows no key
+reaches the window behind it. Open folder… isn't modal, since it changes
+nothing. Edits are off, with the reason at the foot of the menu, for an
+archived item, while another edit runs, and with a CLI older than 3.1.0.
+
 ## What it does, and doesn't
 
 - **It reloads only when you ask.** It watches the roadmap's files, and when
@@ -303,6 +343,8 @@ These are development builds, for trying master between releases. See
   In each case it keeps the last good snapshot on screen, or shows nothing.
   It never guesses.
 - **Outside a repo,** it offers Open folder… and never runs `roadmap init`.
+- **It edits only through the CLI,** one command at a time, and only the
+  four edits above: never `new`, `decide`, milestones or roadmap.toml.
 - **The status bar** shows the counts, git's branch and state, any warnings
   (hover over them to list them), when the roadmap was loaded, and which
   CLI ran. The git state comes from the CLI's snapshot, and the GUI never
@@ -378,6 +420,19 @@ Drawing is checked by hand, before a release and after changing `ui/`:
    word for word.
 8. **No CLI:** `cargo run -- --cli "nope" ..`, or a PATH without `roadmap`
    and `npx`, shows "The roadmap CLI wasn't found", listing what was tried.
+
+9. **Editing,** on a scratch copy of this roadmap with the 3.1.0 build:
+   - Shift+F10 on a row opens the menu beside it; ↓ → Enter moves it to
+     Next, and the status bar says where it was;
+   - Later… waits for its question;
+   - Rank above… greys `gui-editing` for an item it depends on, with the
+     `[depends]` reason;
+   - moving an item ahead of one it depends on shows the refusal, and Open
+     goes to the item it names;
+   - Split… selects the new item;
+   - Close… once per outcome, reading the preview against the archived file;
+   - no "Files changed on disk" after any of them;
+   - with a 3.0.0 CLI the menu's edits are off and say why.
 
 Under WSL, inotify gets no events for files under `/mnt/c`, so the
 changed-on-disk banner works only for repos on the Linux file system.

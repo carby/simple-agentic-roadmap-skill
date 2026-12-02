@@ -1,9 +1,11 @@
 //! Drawing, and nothing else: every decision is in `state`, and every
 //! click comes back as an `Action` for the app to carry out.
 
+mod dialogs;
 mod graph;
 mod gutter;
 mod item;
+mod menu;
 mod milestones;
 pub mod palette;
 mod queue;
@@ -43,6 +45,8 @@ pub enum Action {
     OpenPath(String),
     CloseOpen,
     Quit,
+    /// A right-click on an item: its context menu, at the pointer.
+    Menu(String),
 }
 
 /// What only the drawing needs to remember.
@@ -76,6 +80,19 @@ pub struct UiState {
     pub milestone_focus: bool,
     /// egui_commonmark's cache for the item page's text.
     pub markdown: egui_commonmark::CommonMarkCache,
+    /// The context menu, while it shows.
+    pub menu: Option<menu::Open>,
+    /// The edit dialog, while it shows.
+    pub dialog: Option<dialogs::Dialog>,
+    /// Where the selected queue row and the item page's header were drawn,
+    /// so Shift+F10 opens the menu beside them.
+    pub selected_rect: Option<egui::Rect>,
+    pub header_rect: Option<egui::Rect>,
+    /// The running edit, and when this view first saw it, for the 300 ms
+    /// before the status bar says so.
+    pub edit_seen: Option<(u64, std::time::Instant)>,
+    /// Give the refusal alert's OK the focus when it next shows.
+    pub failed_focus: bool,
 }
 
 pub struct Context<'a> {
@@ -85,17 +102,28 @@ pub struct Context<'a> {
 
 pub fn draw(ui: &mut egui::Ui, state: &State, view: &mut UiState, cx: &Context) -> Vec<Action> {
     let mut actions = Vec::new();
-    if ui.input(|i| i.key_pressed(egui::Key::F5)) {
-        actions.push(Action::Msg(Msg::Reload));
-    }
-    // Back, forward and the next item first, before any arrow handler.
-    if view.open_path.is_none() {
+    // A dialog, the menu or the refusal alert takes every key: nothing
+    // behind it moves, opens or filters.
+    let modal = view.open_path.is_some() || view.dialog.is_some() || view.menu.is_some() || state.failed.is_some();
+    if !modal {
+        if ui.input(|i| i.key_pressed(egui::Key::F5)) {
+            actions.push(Action::Msg(Msg::Reload));
+        }
+        menu::keys(ui.ctx(), state, view);
+        // Back, forward and the next item first, before any arrow handler.
         item::keys(ui.ctx(), state, &mut actions);
+        match state.view {
+            View::Queue => queue::keys(ui.ctx(), state, view, &mut actions),
+            View::Milestones => milestones::keys(ui.ctx(), state, view, &mut actions),
+            View::Item(_) | View::Milestone(_) => graph::keys(ui.ctx(), state, view, &mut actions),
+        }
     }
-    match state.view {
-        View::Queue => queue::keys(ui.ctx(), state, view, &mut actions),
-        View::Milestones => milestones::keys(ui.ctx(), state, view, &mut actions),
-        View::Item(_) | View::Milestone(_) => graph::keys(ui.ctx(), state, view, &mut actions),
+    match &state.edit {
+        Some(r) if view.edit_seen.is_none_or(|(seq, _)| seq != r.seq) => {
+            view.edit_seen = Some((r.seq, std::time::Instant::now()));
+        }
+        Some(_) => {}
+        None => view.edit_seen = None,
     }
     // A new entry: restore its scroll, or start at the top.
     let entry = state.entry();
@@ -192,10 +220,11 @@ pub fn draw(ui: &mut egui::Ui, state: &State, view: &mut UiState, cx: &Context) 
                     actions.push(Action::Msg(Msg::Reload));
                 }
             });
+            menu::item_menu(ui, state, view, &mut actions);
         });
     });
 
-    egui::Panel::bottom("status").show(ui, |ui| status_bar(ui, state, cx));
+    egui::Panel::bottom("status").show(ui, |ui| status_bar(ui, state, view, cx));
     let queue_shows = state.roadmap.is_some() && state.snapshot.is_some() && state.view == View::Queue;
     if queue_shows {
         egui::Panel::bottom("strip")
@@ -220,9 +249,13 @@ pub fn draw(ui: &mut egui::Ui, state: &State, view: &mut UiState, cx: &Context) 
             .fill(palette::PAPER)
             .inner_margin(egui::Margin::symmetric(16, 4));
         if let Some(page) = state.page() {
-            egui::Panel::top("page-header")
+            let shown = egui::Panel::top("page-header")
                 .frame(header)
                 .show(ui, |ui| item::header(ui, &page, &mut actions));
+            view.header_rect = Some(shown.response.rect);
+            if shown.response.interact(egui::Sense::click()).secondary_clicked() {
+                actions.push(Action::Menu(page.id.clone()));
+            }
         } else if let Some(page) = state.milestone_page() {
             egui::Panel::top("page-header")
                 .frame(header)
@@ -282,6 +315,17 @@ pub fn draw(ui: &mut egui::Ui, state: &State, view: &mut UiState, cx: &Context) 
     if let Some(text) = &mut view.open_path {
         open_dialog(ui.ctx(), text, &mut actions);
     }
+    // A right-click opens the menu here, where the view lives.
+    actions.retain(|a| match a {
+        Action::Menu(id) => {
+            menu::open_at_pointer(ui.ctx(), view, id);
+            false
+        }
+        _ => true,
+    });
+    menu::draw(ui.ctx(), state, view, &mut actions);
+    dialogs::draw(ui.ctx(), state, view, &mut actions);
+    dialogs::failed(ui.ctx(), state, view, &mut actions);
     actions
 }
 
@@ -306,8 +350,29 @@ pub fn tabs(ui: &mut egui::Ui, state: &State, actions: &mut Vec<Action>) {
     }
 }
 
-fn status_bar(ui: &mut egui::Ui, state: &State, cx: &Context) {
+fn status_bar(ui: &mut egui::Ui, state: &State, view: &UiState, cx: &Context) {
     ui.horizontal_wrapped(|ui| {
+        if let (Some(r), Some((_, seen))) = (&state.edit, view.edit_seen) {
+            let waited = seen.elapsed();
+            if waited >= dialogs::SETTLE {
+                ui.label(format!("Running {}…", r.write.command()));
+                ui.separator();
+            } else {
+                ui.ctx().request_repaint_after(dialogs::SETTLE - waited);
+            }
+            if state.reload_pending {
+                ui.label("Reload after the edit");
+                ui.separator();
+            }
+        } else if let Some(n) = &state.notice {
+            let colour = if n.refused {
+                palette::LATE
+            } else {
+                palette::SHIPPED_TEXT
+            };
+            ui.label(RichText::new(&n.text).color(colour));
+            ui.separator();
+        }
         match &state.snapshot {
             Some(s) => {
                 ui.label(format!(

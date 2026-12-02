@@ -393,7 +393,17 @@ impl Done {
         {
             return format!("Moved {id} to {} (was {})", after.text(), before.text());
         }
-        self.lines.last().cloned().unwrap_or_default()
+        if let Some(created) = self.change("created")
+            && let (Some(id), Some(after)) = (&created.id, &created.after)
+        {
+            return format!("Split {id} off at {}: write its prose in an editor", after.text());
+        }
+        // "Closed x as declined (superseded): <path>." without the path.
+        let line = self.lines.last().cloned().unwrap_or_default();
+        match (self.change("closed"), line.split_once(": ")) {
+            (Some(_), Some((what, _))) => what.to_string(),
+            _ => line,
+        }
     }
 }
 
@@ -509,5 +519,21 @@ mod tests {
         }))
         .unwrap();
         assert_eq!(done.summary(), "Moved a to Next·1 (was Now·3)");
+    }
+
+    #[test]
+    fn split_and_close_summaries_leave_out_paths() {
+        let closed = Done::parse(json!({
+            "lines": ["Closed a as shipped (changed): /r/roadmap/archive/a.md."],
+            "changes": [{"id": "a", "change": "closed", "before": {"bucket": "now", "rank": 1}, "after": null}]
+        }))
+        .unwrap();
+        assert_eq!(closed.summary(), "Closed a as shipped (changed)");
+        let split = Done::parse(json!({
+            "lines": ["/r/roadmap/items/b.md's body is a placeholder"],
+            "changes": [{"id": "b", "change": "created", "before": null, "after": {"bucket": "next", "rank": 7}}]
+        }))
+        .unwrap();
+        assert_eq!(split.summary(), "Split b off at Next·7: write its prose in an editor");
     }
 }
