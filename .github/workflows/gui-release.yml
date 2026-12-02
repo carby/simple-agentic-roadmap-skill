@@ -99,7 +99,7 @@ jobs:
           cat > "dist/$dir/README.txt" <<EOF
           roadmap-gui $VERSION for $NAME: a gitk-style window onto a repo's roadmap.
 
-          It needs the roadmap CLI, 3.0.0 or later: npm install -g simple-agentic-roadmap-skill
+          It needs the roadmap CLI, 3.0.0 or later, and 3.1.0 to edit: npm install -g simple-agentic-roadmap-skill
           Run it inside a repo, or give it a folder: roadmap-gui [PATH] [--cli "<command>"]
 
           Installing, and what each platform needs:
@@ -150,7 +150,8 @@ jobs:
           prebuilt binary for Linux x86_64 (glibc 2.35 or newer), macOS on Apple
           Silicon, and Windows x86_64.
 
-          It drives the roadmap CLI, which it needs installed: 3.0.0 or later
+          It drives the roadmap CLI, which it needs installed: 3.0.0 or later to
+          read a roadmap, and 3.1.0 or later to edit it and show check's problems
           (\`npm install -g simple-agentic-roadmap-skill\`). How to install it,
           check it against SHA256SUMS, and what each platform needs:
           [Installing](https://github.com/${GITHUB_REPOSITORY}/blob/${TAG}/gui/README.md#installing).

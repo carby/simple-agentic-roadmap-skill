@@ -41,7 +41,7 @@ On Windows, compare `(Get-FileHash <archive>).Hash` in PowerShell with the
 archive's line in `SHA256SUMS`.
 
 **It needs the roadmap CLI, 3.0.0 or later,** since it reads and writes the
-roadmap only through it; editing needs 3.1.0 or later. Install it globally, `npm install -g
+roadmap only through it; editing and the Check panel need 3.1.0 or later. Install it globally, `npm install -g
 simple-agentic-roadmap-skill`, or pin it in the repo. An older CLI makes the
 GUI show the CLI's own words in a banner, and nothing else.
 
