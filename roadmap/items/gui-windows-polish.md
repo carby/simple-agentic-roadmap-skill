@@ -5,7 +5,7 @@ bucket = "now"
 rank = 5
 filed = 2026-12-01
 updated = 2026-12-02
-milestone = ["gui-edit"]
+milestone = ["gui-polish"]
 +++
 
 The first GUI release ships on Windows with two known issues that [gui-ci-builds](../archive/gui-ci-builds.md) found and [gui-release](../archive/gui-release.md) left documented rather than fixed:
