@@ -435,6 +435,7 @@ pub fn describe(problem: &Problem) -> (String, String) {
             message,
             warnings,
             stderr,
+            ..
         } => {
             let mut detail = String::new();
             for w in warnings {

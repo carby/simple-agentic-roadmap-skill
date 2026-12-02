@@ -1,5 +1,5 @@
-//! Running the roadmap CLI, the only way the GUI reads (and later writes)
-//! a roadmap. One runner serves every command; `export` is a thin wrapper.
+//! Running the roadmap CLI, the only way the GUI reads and writes a roadmap.
+//! One runner serves every command; `export` and `write` are thin wrappers.
 
 use std::ffi::OsString;
 use std::io::Read;
@@ -111,6 +111,9 @@ pub enum Problem {
         message: String,
         warnings: Vec<String>,
         stderr: Option<String>,
+        /// A refused write's problems, each with the items it names; empty
+        /// for any other failure.
+        problems: Vec<RefusalProblem>,
     },
     /// A document with a schema this GUI doesn't read.
     UnsupportedSchema { schema: Box<Value>, raw: RawOutput },
@@ -123,12 +126,26 @@ pub enum Problem {
     BadSnapshot { error: String, raw: RawOutput },
 }
 
-/// Run `cli args...` in `cwd`. stdin is null so nothing can prompt; stdout
+/// One problem of a refused write, as `rule: "refused"` lists them.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Deserialize)]
+#[serde(default)]
+pub struct RefusalProblem {
+    pub rule: String,
+    pub message: String,
+    pub path: Option<String>,
+    /// The item the problem sits on.
+    pub id: Option<String>,
+    /// Other items it names.
+    pub ids: Vec<String>,
+}
+
+/// Run `cli args...` in `cwd`, writing `stdin` to it when given (else stdin
+/// is null, so nothing can prompt). stdout
 /// and stderr are read on their own threads so a big answer can't fill a
 /// pipe; and after `timeout` the whole process group is killed, since `npx`
 /// or a shell leaves children behind. The readers are then not waited for,
 /// because a grandchild may still hold the pipes.
-pub fn run(cli: &Cli, args: &[&str], cwd: &Path, timeout: Duration) -> Result<RawOutput, Problem> {
+pub fn run(cli: &Cli, args: &[&str], stdin: Option<&str>, cwd: &Path, timeout: Duration) -> Result<RawOutput, Problem> {
     let command = std::iter::once(cli.program.display().to_string())
         .chain(cli.args.iter().cloned())
         .chain(args.iter().map(|a| a.to_string()))
@@ -139,7 +156,7 @@ pub fn run(cli: &Cli, args: &[&str], cwd: &Path, timeout: Duration) -> Result<Ra
     cmd.args(&cli.args)
         .args(args)
         .current_dir(cwd)
-        .stdin(Stdio::null())
+        .stdin(if stdin.is_some() { Stdio::piped() } else { Stdio::null() })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     #[cfg(unix)]
@@ -150,6 +167,15 @@ pub fn run(cli: &Cli, args: &[&str], cwd: &Path, timeout: Duration) -> Result<Ra
     let mut child = spawn(&mut cmd).map_err(|e| Problem::Missing {
         tried: vec![format!("{command}: {e}")],
     })?;
+    if let (Some(text), Some(mut pipe)) = (stdin, child.stdin.take()) {
+        // From a thread, so a CLI that never reads can't block us; dropping
+        // the pipe closes it, which ends the CLI's read.
+        let text = text.to_string();
+        thread::spawn(move || {
+            use std::io::Write;
+            let _ = pipe.write_all(text.as_bytes());
+        });
+    }
     let out = reader(child.stdout.take());
     let err = reader(child.stderr.take());
     let waited = child.wait_timeout(timeout).map_err(|e| Problem::Missing {
@@ -245,11 +271,16 @@ pub fn document(raw: RawOutput, timeout: Duration) -> Result<Value, Problem> {
         .map(|w| w.iter().filter_map(|v| v.as_str().map(String::from)).collect())
         .unwrap_or_default();
     let stderr = (rule == "crash").then(|| raw.stderr.clone());
+    let problems = doc
+        .get("problems")
+        .and_then(|p| serde_json::from_value(p.clone()).ok())
+        .unwrap_or_default();
     Err(Problem::Refused {
         message: text("message"),
         rule,
         warnings,
         stderr,
+        problems,
     })
 }
 
@@ -258,12 +289,32 @@ pub fn document(raw: RawOutput, timeout: Duration) -> Result<Value, Problem> {
 pub fn export(cli: &Cli, dir: &Path, timeout: Duration) -> Result<Snapshot, Problem> {
     let cwd = dir.parent().unwrap_or(dir);
     let dir_arg = dir.display().to_string();
-    let raw = run(cli, &["export", "--dir", &dir_arg], cwd, timeout)?;
+    let raw = run(cli, &["export", "--dir", &dir_arg], None, cwd, timeout)?;
     let doc = document(raw.clone(), timeout)?;
     serde_json::from_value(doc).map_err(|e| Problem::BadSnapshot {
         error: e.to_string(),
         raw,
     })
+}
+
+/// A write command (`move`, `split`, `close`) for the roadmap at `dir`,
+/// with `--dir` and `--json` added, run from its parent like `export`. The
+/// exit status comes back beside the document, for the refusal dialog.
+pub fn write(
+    cli: &Cli,
+    dir: &Path,
+    args: &[String],
+    stdin: Option<&str>,
+    timeout: Duration,
+) -> (Option<i32>, Result<Value, Problem>) {
+    let cwd = dir.parent().unwrap_or(dir);
+    let dir_arg = dir.display().to_string();
+    let mut all: Vec<&str> = args.iter().map(String::as_str).collect();
+    all.extend(["--dir", &dir_arg, "--json"]);
+    match run(cli, &all, stdin, cwd, timeout) {
+        Ok(raw) => (raw.status, document(raw, timeout)),
+        Err(problem) => (None, Err(problem)),
+    }
 }
 
 #[cfg(all(test, unix))]
@@ -293,6 +344,7 @@ mod tests {
         let raw = run(
             &cli(fake(tmp.path(), "roadmap", script)),
             &["export"],
+            None,
             tmp.path(),
             TIMEOUT,
         )?;
@@ -355,7 +407,8 @@ mod tests {
                 rule: "no-roadmap".into(),
                 message: "no roadmap at x".into(),
                 warnings: vec!["w".into()],
-                stderr: None
+                stderr: None,
+                problems: vec![],
             }
         );
         let crash = answer(r#"echo '{"schema": 1, "ok": false, "warnings": [], "rule": "crash", "message": "boom"}'; echo 'at foo.js:1' >&2; exit 1"#).unwrap_err();
@@ -380,7 +433,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let program = fake(tmp.path(), "roadmap", "echo started\nsleep 30 &\nsleep 30");
         let begun = std::time::Instant::now();
-        let raw = run(&cli(program), &[], tmp.path(), Duration::from_secs(1)).unwrap();
+        let raw = run(&cli(program), &[], None, tmp.path(), Duration::from_secs(1)).unwrap();
         assert!(begun.elapsed() < Duration::from_secs(5), "took {:?}", begun.elapsed());
         assert!(raw.timed_out);
         assert!(matches!(
@@ -392,7 +445,7 @@ mod tests {
     #[test]
     fn a_missing_program_is_missing() {
         let tmp = tempfile::tempdir().unwrap();
-        let problem = run(&cli(tmp.path().join("nope")), &[], tmp.path(), TIMEOUT).unwrap_err();
+        let problem = run(&cli(tmp.path().join("nope")), &[], None, tmp.path(), TIMEOUT).unwrap_err();
         assert!(matches!(problem, Problem::Missing { tried } if tried[0].contains("nope")));
     }
 
@@ -408,5 +461,41 @@ mod tests {
         let snapshot = export(&cli(fake(&root, "fake-cli", script)), &dir, TIMEOUT).unwrap();
         let parent = root.display().to_string();
         assert_eq!(snapshot.dir, format!("{parent}|export --dir {}", dir.display()));
+    }
+
+    #[test]
+    fn a_write_passes_stdin_and_adds_dir_and_json() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().canonicalize().unwrap();
+        let dir = root.join("roadmap");
+        fs::create_dir(&dir).unwrap();
+        // Echo the arguments and stdin back inside the document.
+        let script = r#"note=$(cat); printf '{"schema": 1, "ok": true, "args": "%s", "note": "%s"}' "$*" "$note""#;
+        let program = fake(&root, "fake-cli", script);
+        let args = vec!["close".to_string(), "a".into(), "--note".into(), "-".into()];
+        let (status, doc) = write(&cli(program), &dir, &args, Some("Gone."), TIMEOUT);
+        let doc = doc.unwrap();
+        assert_eq!(status, Some(0));
+        assert_eq!(doc["args"], format!("close a --note - --dir {} --json", dir.display()));
+        assert_eq!(doc["note"], "Gone.");
+    }
+
+    #[test]
+    fn a_refused_write_keeps_its_problems() {
+        let script = r#"echo '{"schema": 1, "ok": false, "warnings": [], "rule": "refused", "message": "move x would break the roadmap", "problems": [{"path": "items/b.md", "id": "b", "rule": "depends", "line": null, "message": "b would come before x", "ids": ["x"]}]}'; exit 1"#;
+        let Err(Problem::Refused { rule, problems, .. }) = answer(script) else {
+            panic!("expected a refusal")
+        };
+        assert_eq!(rule, "refused");
+        assert_eq!(
+            problems,
+            [RefusalProblem {
+                rule: "depends".into(),
+                message: "b would come before x".into(),
+                path: Some("items/b.md".into()),
+                id: Some("b".into()),
+                ids: vec!["x".into()],
+            }]
+        );
     }
 }

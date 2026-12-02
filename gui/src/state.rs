@@ -2,12 +2,13 @@
 //! `update` takes a message and returns the effects to carry out. The views
 //! that come after the frame add `View` variants and history here.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::PathBuf;
 
 use jiff::civil::Date;
 
 use crate::cli::Problem;
+use crate::edit::{Done, Write};
 use crate::graph::{self, Graph, Node, Opts};
 use crate::milestones::{self, MilestonePage};
 use crate::page::{self, ItemPage};
@@ -61,6 +62,37 @@ pub enum Step {
     End,
 }
 
+/// An edit whose command is running.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Running {
+    pub seq: u64,
+    pub write: Write,
+}
+
+/// An edit that didn't happen: refused, or the CLI didn't answer usefully.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Failed {
+    pub write: Write,
+    /// The exit status, when the CLI ran.
+    pub status: Option<i32>,
+    pub problem: Problem,
+}
+
+/// What the status bar says about the last edit, until the next one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Notice {
+    pub text: String,
+    pub refused: bool,
+}
+
+/// A dry run's answer.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Probe {
+    Running,
+    Allowed(Done),
+    Refused(Problem),
+}
+
 #[derive(Debug)]
 pub struct State {
     /// The roadmap being shown; None means "no roadmap here".
@@ -104,7 +136,33 @@ pub struct State {
     pub raw_frontmatter: bool,
     /// G: the graph drawn as one line. Kept from page to page.
     pub graph_collapsed: bool,
+    /// The edit running, if any; there is never more than one.
+    pub edit: Option<Running>,
+    next_edit: u64,
+    /// The last edit, when it didn't happen; the refusal dialog shows it.
+    pub failed: Option<Failed>,
+    pub notice: Option<Notice>,
+    /// F5 pressed during an edit: reload once it returns.
+    pub reload_pending: bool,
+    /// Files the last edit wrote, relative to the roadmap: changes to them
+    /// aren't "changed on disk". Cleared by the first load issued after it.
+    own_writes: BTreeSet<String>,
+    own_until: u64,
+    /// Changes seen while an edit runs, sorted out once it returns.
+    held_changes: Vec<String>,
+    /// The item to select once the next load lands (a split's new item).
+    select_after_load: Option<String>,
+    /// Dry runs, by `Write::key`; dropped when the snapshot or the dialog
+    /// changes.
+    pub probes: BTreeMap<String, Probe>,
+    probe_queue: VecDeque<Write>,
+    probes_running: usize,
+    probe_epoch: u64,
 }
+
+/// How many dry runs may run at once: node's start-up is slow, worst on
+/// Windows, and the person's own edit mustn't queue behind them.
+pub const PROBES_AT_ONCE: usize = 3;
 
 #[derive(Debug)]
 pub enum Msg {
@@ -174,17 +232,40 @@ pub enum Msg {
     ShowColumn(i32),
     /// G: collapse the graph to one line, or expand it.
     CollapseGraph,
+    /// Run an edit. Ignored while another runs.
+    Run(Write),
+    WriteDone {
+        seq: u64,
+        status: Option<i32>,
+        result: Result<Done, Problem>,
+    },
+    /// OK or Esc on the refusal dialog.
+    DismissFailed,
+    /// Dry-run these, in this order, skipping ones already answered. It
+    /// replaces any that are queued but not started.
+    Probe(Vec<Write>),
+    ProbeDone {
+        epoch: u64,
+        key: String,
+        result: Result<Done, Problem>,
+    },
+    /// A dialog closed: forget its dry runs.
+    EndProbes,
 }
 
-/// What `update` asks the app to do. There is deliberately no effect that
-/// runs any CLI command but `export`: the GUI never runs `init`, never
-/// writes, and never runs git.
+/// What `update` asks the app to do. The only commands it runs are
+/// `export` and the write commands `edit` builds: the GUI never runs
+/// `init`, never writes a file itself, and never runs git.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Effect {
     /// Run `export` for `dir`, and answer with `LoadDone { generation }`.
     Export { generation: u64, dir: PathBuf },
     /// Watch `dir`, replacing any earlier watch.
     Watch(PathBuf),
+    /// Run an edit, and answer with `WriteDone { seq }`.
+    Write { seq: u64, dir: PathBuf, write: Write },
+    /// Run an edit with `--dry-run`, and answer with `ProbeDone`.
+    Probe { epoch: u64, dir: PathBuf, write: Write },
 }
 
 impl State {
@@ -219,6 +300,19 @@ impl State {
             at: 0,
             next_entry: 1,
             raw_frontmatter: false,
+            edit: None,
+            next_edit: 0,
+            failed: None,
+            notice: None,
+            reload_pending: false,
+            own_writes: BTreeSet::new(),
+            own_until: 0,
+            held_changes: Vec::new(),
+            select_after_load: None,
+            probes: BTreeMap::new(),
+            probe_queue: VecDeque::new(),
+            probes_running: 0,
+            probe_epoch: 0,
         };
         let effects = match roadmap {
             Some(dir) => state.open(dir),
@@ -237,25 +331,124 @@ impl State {
 
     fn apply(&mut self, msg: Msg, before: &Queue) -> Vec<Effect> {
         match msg {
+            Msg::Reload if self.edit.is_some() => {
+                // A load now could read files the CLI has half written.
+                self.reload_pending = true;
+                vec![]
+            }
             Msg::Reload => self.reload(),
             Msg::LoadDone { generation, result, at } => {
                 if self.load != (Load::Running { generation }) {
                     return vec![]; // stale: a later load superseded it
                 }
                 self.load = Load::Idle;
+                if generation >= self.own_until {
+                    self.own_writes.clear();
+                }
                 match result {
                     Ok(snapshot) => {
                         self.snapshot = Some(snapshot);
                         self.loaded_at = Some(at);
                         self.problem = None;
+                        self.forget_probes();
+                        if let Some(id) = self.select_after_load.take() {
+                            self.selected = Some(id);
+                        }
                     }
                     Err(problem) => self.problem = Some(problem),
                 }
                 vec![]
             }
             Msg::FileChanged(paths) => {
-                self.changed = true;
-                self.changed_files.extend(paths);
+                if self.edit.is_some() && !paths.is_empty() {
+                    self.held_changes.extend(paths);
+                } else {
+                    self.changes(paths);
+                }
+                vec![]
+            }
+            Msg::Run(write) => {
+                let Some(dir) = self.roadmap.clone() else {
+                    return vec![];
+                };
+                if self.edit.is_some() {
+                    return vec![];
+                }
+                self.next_edit += 1;
+                self.failed = None;
+                self.notice = None;
+                self.edit = Some(Running {
+                    seq: self.next_edit,
+                    write: write.clone(),
+                });
+                vec![Effect::Write {
+                    seq: self.next_edit,
+                    dir,
+                    write,
+                }]
+            }
+            Msg::WriteDone { seq, status, result } => {
+                let Some(running) = self.edit.take_if(|r| r.seq == seq) else {
+                    return vec![];
+                };
+                let held = std::mem::take(&mut self.held_changes);
+                let reload = std::mem::take(&mut self.reload_pending);
+                match result {
+                    Ok(done) => {
+                        self.own_writes
+                            .extend(done.written.iter().chain(&done.removed).cloned());
+                        self.own_writes.extend(["README.md".to_string(), "done.md".to_string()]);
+                        if let Some(created) = done.change("created").and_then(|c| c.id.clone()) {
+                            self.select_after_load = Some(created);
+                        }
+                        self.notice = Some(Notice {
+                            text: done.summary(),
+                            refused: false,
+                        });
+                        self.changes(held);
+                        let effects = self.reload();
+                        self.own_until = self.generation;
+                        effects
+                    }
+                    Err(problem) => {
+                        self.notice = Some(Notice {
+                            text: refusal_line(&running.write, &problem),
+                            refused: true,
+                        });
+                        self.failed = Some(Failed {
+                            write: running.write,
+                            status,
+                            problem,
+                        });
+                        self.changes(held);
+                        if reload { self.reload() } else { vec![] }
+                    }
+                }
+            }
+            Msg::DismissFailed => {
+                self.failed = None;
+                vec![]
+            }
+            Msg::Probe(writes) => {
+                self.probe_queue = writes
+                    .into_iter()
+                    .filter(|w| !self.probes.contains_key(&w.key()))
+                    .collect();
+                self.start_probes()
+            }
+            Msg::ProbeDone { epoch, key, result } => {
+                self.probes_running = self.probes_running.saturating_sub(1);
+                if epoch == self.probe_epoch {
+                    let answer = match result {
+                        Ok(done) => Probe::Allowed(done),
+                        Err(problem) => Probe::Refused(problem),
+                    };
+                    self.probes.insert(key, answer);
+                }
+                self.start_probes()
+            }
+            Msg::EndProbes => {
+                self.forget_probes();
                 vec![]
             }
             Msg::Open { requested, found } => match found {
@@ -719,6 +912,66 @@ impl State {
         effects
     }
 
+    /// Outside changes raise "changed on disk"; the last edit's own writes
+    /// don't.
+    fn changes(&mut self, paths: Vec<String>) {
+        // No paths: a change the watcher saw outside the item files
+        // (roadmap.toml, say), which is never ours.
+        if paths.is_empty() {
+            self.changed = true;
+            return;
+        }
+        let outside: Vec<String> = paths.into_iter().filter(|p| !self.own_writes.contains(p)).collect();
+        if !outside.is_empty() {
+            self.changed = true;
+            self.changed_files.extend(outside);
+        }
+    }
+
+    /// Start queued dry runs, up to `PROBES_AT_ONCE`.
+    fn start_probes(&mut self) -> Vec<Effect> {
+        let Some(dir) = self.roadmap.clone() else {
+            return vec![];
+        };
+        let mut effects = vec![];
+        while self.probes_running < PROBES_AT_ONCE
+            && let Some(write) = self.probe_queue.pop_front()
+        {
+            let key = write.key();
+            if self.probes.contains_key(&key) {
+                continue;
+            }
+            self.probes.insert(key, Probe::Running);
+            self.probes_running += 1;
+            effects.push(Effect::Probe {
+                epoch: self.probe_epoch,
+                dir: dir.clone(),
+                write,
+            });
+        }
+        effects
+    }
+
+    /// Drop every dry run: those still running answer into a stale epoch.
+    fn forget_probes(&mut self) {
+        self.probe_epoch += 1;
+        self.probes.clear();
+        self.probe_queue.clear();
+    }
+
+    /// Whether edits are possible now, or why not, in words.
+    pub fn edit_blocker(&self, archived: bool) -> Option<String> {
+        if archived {
+            return Some("Archived items are read-only".into());
+        }
+        if self.edit.is_some() {
+            return Some("An edit is running".into());
+        }
+        self.snapshot
+            .as_ref()
+            .and_then(|s| crate::edit::version_gate(&s.version))
+    }
+
     fn reload(&mut self) -> Vec<Effect> {
         let Some(dir) = self.roadmap.clone() else {
             return vec![];
@@ -734,6 +987,23 @@ impl State {
             generation: self.generation,
             dir,
         }]
+    }
+}
+
+/// The status bar's line for an edit that didn't happen.
+fn refusal_line(write: &Write, problem: &Problem) -> String {
+    let what = write.args.iter().take(2).cloned().collect::<Vec<_>>().join(" ");
+    match problem {
+        Problem::Refused { rule, problems, .. } => {
+            let tags: BTreeSet<&str> = problems.iter().map(|p| p.rule.as_str()).collect();
+            let tags = if tags.is_empty() {
+                format!("[{rule}]")
+            } else {
+                tags.iter().map(|t| format!("[{t}]")).collect::<Vec<_>>().join(" ")
+            };
+            format!("{what} refused {tags} · nothing changed")
+        }
+        _ => format!("{what} failed: the CLI didn't answer"),
     }
 }
 
@@ -1258,5 +1528,198 @@ mod tests {
             Some("v1"),
             "the selection moves off it"
         );
+    }
+
+    // --- edits ---------------------------------------------------------------
+
+    use crate::cli::RefusalProblem;
+    use crate::edit::{self, Bucket};
+
+    fn ran(state: &mut State, write: Write) -> u64 {
+        let effects = state.update(Msg::Run(write.clone()));
+        let [Effect::Write { seq, dir: d, write: w }] = effects.as_slice() else {
+            panic!("expected one Write, got {effects:?}")
+        };
+        assert_eq!((d, w), (&dir(), &write));
+        *seq
+    }
+
+    fn written(id: &str, files: &[&str]) -> Done {
+        Done {
+            lines: vec![format!("Moved {id}.")],
+            written: files.iter().map(|f| f.to_string()).collect(),
+            ..Done::default()
+        }
+    }
+
+    fn refused() -> Problem {
+        Problem::Refused {
+            rule: "refused".into(),
+            message: "move a would break the roadmap".into(),
+            warnings: vec![],
+            stderr: None,
+            problems: vec![RefusalProblem {
+                rule: "depends".into(),
+                message: "b would come before a, which it depends on".into(),
+                id: Some("b".into()),
+                ids: vec!["a".into()],
+                ..RefusalProblem::default()
+            }],
+        }
+    }
+
+    #[test]
+    fn one_edit_at_a_time_and_success_reloads() {
+        let mut state = loaded(&["a", "b"]);
+        let seq = ran(&mut state, edit::move_to("a", Bucket::Next, None));
+        assert!(
+            state
+                .update(Msg::Run(edit::move_to("b", Bucket::Next, None)))
+                .is_empty()
+        );
+        assert_eq!(state.edit_blocker(false).as_deref(), Some("An edit is running"));
+        let effects = state.update(Msg::WriteDone {
+            seq,
+            status: Some(0),
+            result: Ok(written("a", &["items/a.md"])),
+        });
+        assert!(matches!(effects.as_slice(), [Effect::Export { generation: 2, .. }]));
+        assert!(state.edit.is_none());
+        assert_eq!(state.notice.as_ref().unwrap().text, "Moved a.");
+    }
+
+    #[test]
+    fn f5_during_an_edit_waits_for_it() {
+        let mut state = loaded(&["a"]);
+        let seq = ran(&mut state, edit::move_to("a", Bucket::Next, None));
+        assert!(state.update(Msg::Reload).is_empty());
+        assert!(state.reload_pending);
+        // Even a refusal, which changes nothing, then runs the reload asked for.
+        let effects = state.update(Msg::WriteDone {
+            seq,
+            status: Some(1),
+            result: Err(refused()),
+        });
+        assert!(matches!(effects.as_slice(), [Effect::Export { .. }]));
+        assert!(!state.reload_pending);
+    }
+
+    #[test]
+    fn a_refusal_keeps_the_snapshot_and_says_why() {
+        let mut state = loaded(&["a", "b"]);
+        let seq = ran(&mut state, edit::move_to("a", Bucket::Next, None));
+        let effects = state.update(Msg::WriteDone {
+            seq,
+            status: Some(1),
+            result: Err(refused()),
+        });
+        assert!(effects.is_empty());
+        assert!(state.snapshot.is_some());
+        let failed = state.failed.as_ref().unwrap();
+        assert_eq!((failed.status, failed.write.id.as_str()), (Some(1), "a"));
+        assert_eq!(
+            state.notice,
+            Some(Notice {
+                text: "move a refused [depends] · nothing changed".into(),
+                refused: true
+            })
+        );
+        state.update(Msg::DismissFailed);
+        assert!(state.failed.is_none());
+        assert_eq!(state.selected.as_deref(), Some("a"));
+    }
+
+    #[test]
+    fn our_own_writes_are_not_changes_on_disk_but_others_are() {
+        let mut state = loaded(&["a"]);
+        let seq = ran(&mut state, edit::move_to("a", Bucket::Next, None));
+        // The watcher sees the write before the CLI answers.
+        state.update(Msg::FileChanged(vec!["items/a.md".into(), "README.md".into()]));
+        assert!(!state.changed);
+        state.update(Msg::WriteDone {
+            seq,
+            status: Some(0),
+            result: Ok(written("a", &["items/a.md"])),
+        });
+        assert!(!state.changed);
+        // ... and after it, until the load it started lands.
+        state.update(Msg::FileChanged(vec!["items/a.md".into()]));
+        assert!(!state.changed);
+        state.update(Msg::FileChanged(vec!["items/b.md".into()]));
+        assert!(state.changed);
+        done(&mut state, 2, Ok(snapshot(&["a"])));
+        state.update(Msg::FileChanged(vec!["items/a.md".into()]));
+        assert!(state.changed_files.contains("items/a.md"));
+    }
+
+    #[test]
+    fn a_load_issued_before_the_edit_returned_keeps_its_writes_ours() {
+        let mut state = loaded(&["a"]);
+        state.update(Msg::Reload); // generation 2, still running
+        let seq = ran(&mut state, edit::move_to("a", Bucket::Next, None));
+        state.update(Msg::WriteDone {
+            seq,
+            status: Some(0),
+            result: Ok(written("a", &["items/a.md"])),
+        }); // generation 3
+        done(&mut state, 2, Ok(snapshot(&["a"]))); // stale, dropped
+        state.update(Msg::FileChanged(vec!["items/a.md".into()]));
+        assert!(!state.changed);
+    }
+
+    #[test]
+    fn a_split_selects_the_new_item_once_it_loads() {
+        let mut state = loaded(&["a", "b"]);
+        let seq = ran(&mut state, edit::split("a", "a2", "A two"));
+        let mut result = written("a", &["items/a2.md"]);
+        result.changes.push(edit::Change {
+            id: Some("a2".into()),
+            change: "created".into(),
+            ..edit::Change::default()
+        });
+        state.update(Msg::WriteDone {
+            seq,
+            status: Some(0),
+            result: Ok(result),
+        });
+        done(&mut state, 2, Ok(snapshot(&["a", "a2", "b"])));
+        assert_eq!(state.selected.as_deref(), Some("a2"));
+    }
+
+    #[test]
+    fn dry_runs_go_three_at_a_time_and_stale_ones_are_dropped() {
+        let mut state = loaded(&["a", "b", "c", "d", "e"]);
+        let writes: Vec<Write> = ["b", "c", "d", "e"].iter().map(|o| edit::rank_above("a", o)).collect();
+        let effects = state.update(Msg::Probe(writes.clone()));
+        assert_eq!(effects.len(), PROBES_AT_ONCE);
+        let Effect::Probe { epoch, .. } = effects[0].clone() else {
+            panic!()
+        };
+        let next = state.update(Msg::ProbeDone {
+            epoch,
+            key: writes[0].key(),
+            result: Err(refused()),
+        });
+        assert!(matches!(next.as_slice(), [Effect::Probe { write, .. }] if *write == writes[3]));
+        assert!(matches!(state.probes.get(&writes[0].key()), Some(Probe::Refused(_))));
+        state.update(Msg::EndProbes);
+        state.update(Msg::ProbeDone {
+            epoch,
+            key: writes[1].key(),
+            result: Ok(Done::default()),
+        });
+        assert!(state.probes.is_empty());
+    }
+
+    #[test]
+    fn edits_are_off_for_archived_items_and_old_clis() {
+        let mut state = loaded(&["a"]);
+        assert_eq!(
+            state.edit_blocker(true).as_deref(),
+            Some("Archived items are read-only")
+        );
+        assert!(state.edit_blocker(false).unwrap().contains("needs roadmap 3.1.0"));
+        state.snapshot.as_mut().unwrap().version = "3.1.0".into();
+        assert_eq!(state.edit_blocker(false), None);
     }
 }
