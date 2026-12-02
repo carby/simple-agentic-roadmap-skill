@@ -265,7 +265,7 @@ pub enum Msg {
 }
 
 /// What `update` asks the app to do. The only commands it runs are
-/// `export` and the write commands `edit` builds: the GUI never runs
+/// `export`, `check` and the write commands `edit` builds: the GUI never runs
 /// `init`, never writes a file itself, and never runs git.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Effect {

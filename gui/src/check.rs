@@ -201,4 +201,42 @@ mod tests {
         b.line = Some(10);
         assert_ne!(key(&a), key(&b));
     }
+
+    /// The real CLI, when ROADMAP_CLI names it: the check-problems fixture
+    /// has a problem of each kind, one group per file, and this repo's
+    /// roadmap has none.
+    #[test]
+    fn the_real_cli_checks_the_fixture() {
+        let Ok(text) = std::env::var("ROADMAP_CLI") else {
+            eprintln!("skipped: set ROADMAP_CLI, e.g. \"node cli/bin/roadmap.js\", to run it");
+            return;
+        };
+        let gui = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let env = crate::cli::Env {
+            cli_override: Some(text),
+            path: std::env::var_os("PATH"),
+            cwd: gui.into(),
+        };
+        let cli = crate::cli::resolve(&env).unwrap();
+        let dir = gui.join("tests/fixtures/check-problems/roadmap");
+        let snapshot = crate::cli::export(&cli, &dir, crate::cli::TIMEOUT).unwrap();
+        let problems = crate::cli::check(&cli, &dir, crate::cli::TIMEOUT).unwrap();
+        let shown: Vec<(String, Option<String>, Vec<String>)> = groups(&problems, &snapshot)
+            .into_iter()
+            .map(|g| (g.path, g.id, g.problems.iter().map(|p| p.rule.clone()).collect()))
+            .collect();
+        let group =
+            |path: &str, id: Option<&str>, rule: &str| (path.to_string(), id.map(String::from), vec![rule.to_string()]);
+        assert_eq!(
+            shown,
+            [
+                group("README.md", None, "generated"),
+                group("items/unreadable.md", None, "frontmatter"),
+                group("items/broken-link.md", Some("broken-link"), "links"),
+                group("items/bad-bucket.md", Some("bad-bucket"), "bucket"),
+            ]
+        );
+        let clean = crate::cli::check(&cli, &gui.join("../roadmap"), crate::cli::TIMEOUT).unwrap();
+        assert_eq!(clean, vec![]);
+    }
 }

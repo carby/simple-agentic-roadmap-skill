@@ -107,6 +107,8 @@ cargo run -- [PATH] [--cli "<command>"]
 | File › Open folder… | Open another repo or roadmap folder |
 | Right-click, Shift+F10, the Menu key | The selection's context menu (see [Editing](#editing)); on a Mac, fn+Shift+F10 |
 | Ctrl+Shift+C (Cmd+Shift+C on a Mac) | Copy the selected item's id, here and on its page |
+| F8 | Open the [Check panel](#check-problems) and focus it, from anywhere |
+| Tab | With the Check panel showing and nothing focused: move into it |
 
 ## The Queue tab
 
@@ -327,6 +329,39 @@ reaches the window behind it. Open folder… isn't modal, since it changes
 nothing. Edits are off, with the reason at the foot of the menu, for an
 archived item, while another edit runs, and with a CLI older than 3.1.0.
 
+## Check problems
+
+Every load runs `check --json` beside `export`, so the queue shows at once
+and the problems follow. Each problem is the CLI's own words, with its rule
+as `[rule]`; hovering the rule says what it checks. The GUI never suggests
+a fix.
+
+- **The status bar** says `check: 3 problems` in red (a click opens the
+  panel), `check: clean` in grey, `check didn't run` in amber with the CLI's
+  output on hover, or that check needs roadmap 3.1.0 or later. While a check
+  runs, the last answer stays, greyed, with "checking…".
+- **The Check panel**, on the right of the Queue tab while there are
+  problems, lists them by file: the roadmap's own files first (README.md,
+  roadmap.toml), then item files the queue has no row for, then items in
+  queue order, then archived ones. Enter on a file or a problem opens the
+  item's page; on a file with no item it copies `path:line`. **Hide** folds
+  it to a narrow tab that keeps the count. It goes away when check is clean.
+- **A row** with problems has a red-outlined "problem" tag, or "2
+  problems", and the strip says them.
+- **An item's page** has a red band under its header with its own problems,
+  three at most until "and n more", with Copy all and a link to its place in
+  the panel.
+
+Matching is by path, as check's JSON says to, so an item whose frontmatter
+won't parse still shows in the panel. The export's warning about such a
+file isn't counted a second time.
+
+| Key, in the Check panel | Does |
+|---|---|
+| ↑ ↓, j k, Home End | Move between files and problems; the queue's selection stays |
+| Enter | Open the item's page, or copy the path of a file with none |
+| Esc | Back to the queue |
+
 ## What it does, and doesn't
 
 - **It reloads only when you ask.** It watches the roadmap's files, and when
@@ -433,6 +468,14 @@ Drawing is checked by hand, before a release and after changing `ui/`:
    - Close… once per outcome, reading the preview against the archived file;
    - no "Files changed on disk" after any of them;
    - with a 3.0.0 CLI the menu's edits are off and say why.
+10. **Check problems,** with the 3.1.0 build: `cargo run -- --cli "node
+    <3.1.0 build>/bin/roadmap.js" tests/fixtures/check-problems` shows
+    `check: 4 problems`, and a panel with README.md, `items/unreadable.md`
+    (no row: Enter copies its path), `broken-link` and `bad-bucket`. Their
+    rows are tagged, and their pages show the band. F8 from a page focuses
+    its item in the panel, and Alt+← goes back. This repo's roadmap shows
+    `check: clean` and no panel; with a 3.0.0 CLI the status bar says check
+    needs 3.1.0.
 
 Under WSL, inotify gets no events for files under `/mnt/c`, so the
 changed-on-disk banner works only for repos on the Linux file system.
