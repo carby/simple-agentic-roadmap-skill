@@ -1,12 +1,14 @@
 +++
 id = "gui-check-panel"
 title = "Show check problems in the GUI"
-bucket = "now"
-rank = 4
 filed = 2026-11-25
 milestone = ["gui-edit"]
 depends_on = ["json-write-results", "gui-item-page"]
 updated = 2026-12-02
+closed = 2026-12-02
+outcome = "shipped"
+shipped_as = "#53"
+reason = "changed"
 +++
 
 Showing `check` problems in the GUI, as the notes in [gui-breakdown](../archive/gui-breakdown.md) settle it, from `check --json` ([json-write-results](../archive/json-write-results.md)).
@@ -16,3 +18,5 @@ Showing `check` problems in the GUI, as the notes in [gui-breakdown](../archive/
 - "check: n problems" in the status bar focuses the panel from anywhere.
 
 Done when a roadmap with problems of each kind (an item's own, and one that belongs to no row) shows them as above, and a clean one shows nothing.
+
+**2026-12-02: shipped in #53, changed from the plan.** Shipped as planned in its notes, with additions from a UX review: the panel groups problems by file, takes its own keys and keeps its place across reloads; F8 opens it; Hide folds it to a tab instead of closing it; the status bar says check is clean, running or didn't run, rather than nothing; the band shows three problems until expanded. Checked by hand against a 3.1.0 CLI on 2026-12-02.
