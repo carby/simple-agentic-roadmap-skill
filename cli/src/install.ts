@@ -262,7 +262,7 @@ function migrationSteps(submodules: string[], vendored: boolean): string[] {
     ...steps.map((step) => `  ${step}`),
   ];
   for (const path of workflows) {
-    lines.push(`In ${path}, use carby/simple-agentic-roadmap-skill@v2 and drop its \`script:\` input.`);
+    lines.push(`In ${path}, use carby/simple-agentic-roadmap-skill@v3 and drop its \`script:\` input.`);
   }
   lines.push("Then commit. The CHANGELOG's 2.0.0 entry has the details.");
   return lines;

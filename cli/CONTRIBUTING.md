@@ -98,10 +98,10 @@ The tests fail until all four are done.
 
 Releases use two kinds of tag:
 - a fixed `vX.Y.Z` tag for each release, which never moves
-- a floating major tag, `v2`, which always points at the newest 2.x release.
-  `v1` stays on the last 1.x release.
+- a floating major tag, `v3`, which always points at the newest 3.x release.
+  `v2` stays on the last 2.x release, and `v1` on the last 1.x.
 
-The tags serve the GitHub Action (`uses: carby/simple-agentic-roadmap-skill@v2`).
+The tags serve the GitHub Action (`uses: carby/simple-agentic-roadmap-skill@v3`).
 They are the CLI's alone: the GUI's releases use `gui-vX.Y.Z` tags, which
 release.yml ignores (see [A GUI release](#a-gui-release)), so
 `releases/latest` keeps serving the CLI's `roadmap.zip`.
@@ -109,24 +109,24 @@ The skill and the CLI are installed from npm, where the repo's lockfile pins
 the exact version.
 
 ```bash
-# 1. In cli/, bump the version: `npm version 2.0.1 --no-git-tag-version` for
+# 1. In cli/, bump the version: `npm version 3.0.1 --no-git-tag-version` for
 #    package.json and its lockfile, and VERSION in src/model.ts (a test fails
 #    if those two differ).
-#    Rename CHANGELOG.md's "Unreleased" heading to "2.0.1 — <date>" (a test
+#    Rename CHANGELOG.md's "Unreleased" heading to "3.0.1 — <date>" (a test
 #    fails if the current version has no entry).
-npm test && git commit -am "chore: release 2.0.1"
+npm test && git commit -am "chore: release 3.0.1"
 
 # 2. Tag the release and push it
-git tag v2.0.1
-git push github master v2.0.1
+git tag v3.0.1
+git push github master v3.0.1
 
 # 3. Publish the GitHub release; the workflow publishes to npm (see below)
-gh release create v2.0.1 --title "v2.0.1: <summary>" --notes-file <notes>
+gh release create v3.0.1 --title "v3.0.1: <summary>" --notes-file <notes>
 
 # 4. Once the npm publish has finished, move the major tag, so a repo that
 #    doesn't pin the package never gets a version that isn't on npm yet
-git tag -f v2 v2.0.1
-git push -f github v2                  # force: v2 already exists on the remote
+git tag -f v3 v3.0.1
+git push -f github v3                  # force: v3 already exists on the remote
 ```
 
 Publishing the GitHub release runs `.github/workflows/release.yml`:

@@ -7,7 +7,7 @@ notes** say what you have to do after `update`. Where a release changes the
 rules `check` enforces, it says so there, because a stricter rule can turn a
 passing `check` red.
 
-## Unreleased
+## 3.0.0 — 2026-12-02
 
 **This is a major release, 3.0.0.** `check` is stricter about `milestone`,
 and `list --json` prints a different shape, so it gets a new floating tag:

@@ -173,7 +173,7 @@ test("update prints how to migrate a 1.x install, and changes none of it", (t) =
     "  printf '.claude/skills/\\n.agents/skills/\\n' >> .gitignore\n",
     '  git config merge.roadmap.driver "npx --no -- roadmap merge-driver %O %A %B %P"\n',
     "  npx --no -- roadmap update --tools claude\n",
-    "In .github/workflows/roadmap.yml, use carby/simple-agentic-roadmap-skill@v2",
+    "In .github/workflows/roadmap.yml, use carby/simple-agentic-roadmap-skill@v3",
   ]) {
     contains(printed, step);
   }

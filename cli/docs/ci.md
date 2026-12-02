@@ -22,13 +22,14 @@ newer.
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0                       # only needed for `base`
-      - uses: carby/simple-agentic-roadmap-skill@v2
+      - uses: carby/simple-agentic-roadmap-skill@v3
         with:
           dir: roadmap
           base: origin/${{ github.base_ref }}  # PRs only: holds archive/ append-only
 ```
 
-The floating `@v2` tag follows new 2.x releases of the action; the rules it
+The floating `@v3` tag follows new 3.x releases of the action (`@v2` stays
+on 2.2.0); the rules it
 checks with still come from your pin. See [Upgrading](upgrading.md).
 
 ## GitHub Actions without the action, or any other CI

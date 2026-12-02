@@ -77,7 +77,7 @@ dependency) and runs `roadmap update` in their own clone.
 
 The GitHub Action runs the version your lockfile pins, or else the one
 roadmap.toml pins, so CI checks with the same version as everyone else. Its
-floating `@v2` tag only moves the action's own steps; see [CI](ci.md).
+floating `@v3` tag only moves the action's own steps; see [CI](ci.md).
 
 ## Migrating from 1.x (a submodule and `tools/roadmap.py`)
 
@@ -97,7 +97,7 @@ like, outside `roadmap/`) that still calls `roadmap.py`. It sees the
 submodule and the vendored script, leaves both alone, and prints the commands that finish the move: removing the submodule and
 `tools/roadmap.py`, gitignoring the tool directories, pointing the merge driver
 at the package, installing the skill with `update --tools`, and switching your
-workflow to `@v2` without its old `script:` input. It runs none of them, so
+workflow to `@v3` without its old `script:` input. It runs none of them, so
 read them, run them, and commit. Then update the `CLAUDE.md` note from step 3
 of [Install](install.md).
 
