@@ -1,10 +1,11 @@
 +++
 id = "close-body"
 title = "close requires --body and appends the outcome and reasoning itself"
-bucket = "next"
-rank = 11
+bucket = "now"
+rank = 2
 filed = 2026-11-25
 milestone = ["gui-edit"]
+updated = 2026-12-02
 +++
 
 Decided in [gui-breakdown](../archive/gui-breakdown.md) (2026-11-12): `close` gains a `--body` flag, and it is required. Today an agent has to edit an item's prose by hand before closing it, because the archive is append-only and the reasoning can't be added afterwards. Nothing makes it do so, and the GUI's close dialog would have to write the prose itself.

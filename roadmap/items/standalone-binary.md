@@ -2,7 +2,7 @@
 id = "standalone-binary"
 title = "Ship the CLI as a standalone binary, with Homebrew, like OpenSpec"
 bucket = "later"
-rank = 5
+rank = 2
 filed = 2026-11-05
 blocked_on = "whether an install without Node is worth a per-platform release pipeline"
 +++

@@ -1,11 +1,12 @@
 +++
 id = "json-write-results"
 title = "JSON results from the write commands, and check --json"
-bucket = "next"
-rank = 10
+bucket = "now"
+rank = 1
 filed = 2026-11-25
 milestone = ["gui-edit"]
 depends_on = ["gui-read-interface"]
+updated = 2026-12-02
 +++
 
 The GUI planned in [gui-breakdown](../archive/gui-breakdown.md) edits through the CLI's write commands and shows check problems per row. [gui-read-interface](../archive/gui-read-interface.md) gives it a snapshot to read, but leaves the write commands and `check` out, as its 2026-11-12 note says. This item is that part.

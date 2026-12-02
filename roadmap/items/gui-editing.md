@@ -1,11 +1,12 @@
 +++
 id = "gui-editing"
 title = "Edit from the GUI: context menu, dialogs and refusals"
-bucket = "next"
-rank = 13
+bucket = "now"
+rank = 3
 filed = 2026-11-25
 milestone = ["gui-edit"]
 depends_on = ["json-write-results", "close-body", "gui-item-page"]
+updated = 2026-12-02
 +++
 
 Editing from the GUI, after the read-only view, as the notes in [gui-breakdown](../archive/gui-breakdown.md) settle it. Every edit runs a CLI command and then reloads; the GUI never writes a file itself.
