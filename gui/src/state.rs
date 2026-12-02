@@ -7,6 +7,7 @@ use std::path::PathBuf;
 
 use jiff::civil::Date;
 
+use crate::check::CheckProblem;
 use crate::cli::Problem;
 use crate::edit::{Done, Write};
 use crate::graph::{self, Graph, Node, Opts};
@@ -158,6 +159,12 @@ pub struct State {
     probe_queue: VecDeque<Write>,
     probes_running: usize,
     probe_epoch: u64,
+    /// The last `check --json` answer: its problems, or why it didn't run.
+    /// Kept while the next one runs, like the snapshot.
+    pub check: Option<Result<Vec<CheckProblem>, Problem>>,
+    /// A check is running; the last answer is greyed meanwhile.
+    pub checking: bool,
+    check_generation: u64,
 }
 
 /// How many dry runs may run at once: node's start-up is slow, worst on
@@ -251,6 +258,10 @@ pub enum Msg {
     },
     /// A dialog closed: forget its dry runs.
     EndProbes,
+    CheckDone {
+        generation: u64,
+        result: Result<Vec<CheckProblem>, Problem>,
+    },
 }
 
 /// What `update` asks the app to do. The only commands it runs are
@@ -266,6 +277,9 @@ pub enum Effect {
     Write { seq: u64, dir: PathBuf, write: Write },
     /// Run an edit with `--dry-run`, and answer with `ProbeDone`.
     Probe { epoch: u64, dir: PathBuf, write: Write },
+    /// Run `check --json` beside the export of the same generation, and
+    /// answer with `CheckDone`.
+    Check { generation: u64, dir: PathBuf },
 }
 
 impl State {
@@ -313,6 +327,9 @@ impl State {
             probe_queue: VecDeque::new(),
             probes_running: 0,
             probe_epoch: 0,
+            check: None,
+            checking: false,
+            check_generation: 0,
         };
         let effects = match roadmap {
             Some(dir) => state.open(dir),
@@ -347,6 +364,12 @@ impl State {
                 }
                 match result {
                     Ok(snapshot) => {
+                        if crate::edit::too_old(&snapshot.version) {
+                            // Asked before the version was known: its
+                            // answer is a usage error, not a check.
+                            self.check = None;
+                            self.checking = false;
+                        }
                         self.snapshot = Some(snapshot);
                         self.loaded_at = Some(at);
                         self.problem = None;
@@ -357,6 +380,14 @@ impl State {
                     }
                     Err(problem) => self.problem = Some(problem),
                 }
+                vec![]
+            }
+            Msg::CheckDone { generation, result } => {
+                if !self.checking || generation != self.check_generation {
+                    return vec![]; // stale, or for a CLI too old to ask
+                }
+                self.checking = false;
+                self.check = Some(result);
                 vec![]
             }
             Msg::FileChanged(paths) => {
@@ -693,7 +724,13 @@ impl State {
     /// The queue as it shows now.
     pub fn queue(&self) -> Queue {
         match &self.snapshot {
-            Some(snapshot) => queue::build(snapshot, &self.options, &self.changed_files, self.today),
+            Some(snapshot) => queue::build(
+                snapshot,
+                &self.options,
+                &self.changed_files,
+                &crate::check::by_path(self.check_problems()),
+                self.today,
+            ),
             None => Queue::default(),
         }
     }
@@ -904,6 +941,8 @@ impl State {
             self.loaded_at = None;
             self.selected = None;
             self.problem = None;
+            self.check = None;
+            self.checking = false;
         }
         self.not_a_roadmap = None;
         self.roadmap = Some(dir.clone());
@@ -989,10 +1028,40 @@ impl State {
         // Cleared as the load starts, so an edit made during it still shows.
         self.changed = false;
         self.changed_files.clear();
-        vec![Effect::Export {
+        let mut effects = vec![Effect::Export {
             generation: self.generation,
-            dir,
-        }]
+            dir: dir.clone(),
+        }];
+        // Not asked of a CLI known to be too old; at launch the version
+        // isn't known yet, and LoadDone drops that answer.
+        if self.check_gate().is_none() {
+            self.checking = true;
+            self.check_generation = self.generation;
+            effects.push(Effect::Check {
+                generation: self.generation,
+                dir,
+            });
+        } else {
+            self.checking = false;
+        }
+        effects
+    }
+
+    /// Why check isn't run, for a CLI older than 3.1.0.
+    pub fn check_gate(&self) -> Option<String> {
+        let (a, b, c) = crate::edit::EDITS_FROM;
+        self.snapshot
+            .as_ref()
+            .filter(|s| crate::edit::too_old(&s.version))
+            .map(|_| format!("check needs roadmap {a}.{b}.{c} or later"))
+    }
+
+    /// The last check's problems; none while it never ran or failed.
+    pub fn check_problems(&self) -> &[CheckProblem] {
+        match &self.check {
+            Some(Ok(problems)) => problems,
+            _ => &[],
+        }
     }
 }
 
@@ -1033,6 +1102,7 @@ mod tests {
                 .enumerate()
                 .map(|(i, id)| Item {
                     id: id.to_string(),
+                    path: format!("items/{id}.md"),
                     frontmatter: json!({"title": id.to_uppercase(), "bucket": "now", "rank": i + 1}),
                     state: Some(ItemState::Ready),
                     ..Item::default()
@@ -1070,10 +1140,15 @@ mod tests {
                 Effect::Export {
                     generation: 1,
                     dir: dir()
+                },
+                Effect::Check {
+                    generation: 1,
+                    dir: dir()
                 }
             ]
         );
         assert_eq!(state.load, Load::Running { generation: 1 });
+        assert!(state.checking);
     }
 
     #[test]
@@ -1171,10 +1246,15 @@ mod tests {
                 Effect::Watch(other.clone()),
                 Effect::Export {
                     generation: 2,
+                    dir: other.clone()
+                },
+                Effect::Check {
+                    generation: 2,
                     dir: other
                 }
             ]
         );
+        assert_eq!(state.check, None);
         assert!(state.snapshot.is_none());
         assert_eq!(state.selected, None);
     }
@@ -1727,5 +1807,101 @@ mod tests {
         assert!(state.edit_blocker(false).unwrap().contains("needs roadmap 3.1.0"));
         state.snapshot.as_mut().unwrap().version = "3.1.0".into();
         assert_eq!(state.edit_blocker(false), None);
+    }
+
+    fn checked(version: &str) -> State {
+        let (mut state, _) = State::new(Some(dir()));
+        let mut s = snapshot(&["a"]);
+        s.version = version.into();
+        done(&mut state, 1, Ok(s));
+        state
+    }
+
+    fn check_problem(path: &str) -> CheckProblem {
+        CheckProblem {
+            rule: "links".into(),
+            message: "links to nope.md".into(),
+            path: Some(path.into()),
+            ..CheckProblem::default()
+        }
+    }
+
+    #[test]
+    fn check_answers_its_own_load_and_a_stale_one_is_dropped() {
+        let mut state = checked("3.1.0");
+        let effects = state.update(Msg::Reload);
+        assert!(matches!(
+            effects.as_slice(),
+            [
+                Effect::Export { generation: 2, .. },
+                Effect::Check { generation: 2, .. }
+            ]
+        ));
+        // Generation 1's answer arrives late.
+        state.update(Msg::CheckDone {
+            generation: 1,
+            result: Ok(vec![check_problem("items/a.md")]),
+        });
+        assert!(state.checking);
+        assert_eq!(state.check_problems(), []);
+        state.update(Msg::CheckDone {
+            generation: 2,
+            result: Ok(vec![check_problem("items/a.md")]),
+        });
+        assert!(!state.checking);
+        assert_eq!(state.check_problems().len(), 1);
+        // The next load keeps it, greyed, until its own answer.
+        state.update(Msg::Reload);
+        assert!(state.checking);
+        assert_eq!(state.check_problems().len(), 1);
+    }
+
+    #[test]
+    fn a_cli_older_than_3_1_0_isnt_asked_and_its_first_answer_is_dropped() {
+        let mut state = checked("3.0.0");
+        assert!(!state.checking);
+        state.update(Msg::CheckDone {
+            generation: 1,
+            result: Err(no_json()),
+        });
+        assert_eq!(state.check, None);
+        assert_eq!(
+            state.check_gate().as_deref(),
+            Some("check needs roadmap 3.1.0 or later")
+        );
+        let effects = state.update(Msg::Reload);
+        assert!(matches!(effects.as_slice(), [Effect::Export { .. }]));
+    }
+
+    #[test]
+    fn a_check_that_fails_keeps_the_snapshot_and_has_no_problems() {
+        let mut state = checked("3.1.0");
+        state.update(Msg::CheckDone {
+            generation: 1,
+            result: Err(no_json()),
+        });
+        assert!(state.snapshot.is_some());
+        assert_eq!(state.problem, None);
+        assert!(matches!(state.check, Some(Err(_))));
+        assert_eq!(state.check_problems(), []);
+    }
+
+    #[test]
+    fn a_rows_problems_tag_it_by_path() {
+        let mut state = checked("3.1.0");
+        state.update(Msg::CheckDone {
+            generation: 1,
+            result: Ok(vec![check_problem("items/a.md")]),
+        });
+        let q = state.queue();
+        let tags: Vec<_> = q
+            .rows
+            .iter()
+            .filter_map(|r| match &r.kind {
+                RowKind::Item(item) => Some(item.tags.iter().map(|t| t.text.clone()).collect::<Vec<_>>()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(tags, [vec!["problem".to_string()]]);
     }
 }

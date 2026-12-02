@@ -619,7 +619,7 @@ mod tests {
             vec![],
             vec![],
         );
-        let q = build_queue(&s, &Options::default(), &BTreeSet::new(), today());
+        let q = build_queue(&s, &Options::default(), &BTreeSet::new(), &Default::default(), today());
         assert_eq!(
             neighbours(&q.rows, "b"),
             (Some("a".into()), Some("c".into()), "Queue (2 of 3)".into())

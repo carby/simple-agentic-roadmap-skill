@@ -363,6 +363,7 @@ mod tests {
                 ..Options::default()
             },
             &BTreeSet::new(),
+            &Default::default(),
             today(),
         );
         assert_eq!(q.filter.unwrap().counts, page.summary.counts.phrase());
@@ -485,7 +486,7 @@ mod tests {
                     filter: Some(m.id.clone()),
                     ..Options::default()
                 };
-                let q = build_queue(&s, &o, &BTreeSet::new(), today());
+                let q = build_queue(&s, &o, &BTreeSet::new(), &Default::default(), today());
                 assert_eq!(q.filter.unwrap().counts, page.summary.counts.phrase(), "{}", m.id);
             }
         }

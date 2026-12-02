@@ -296,6 +296,8 @@ pub(super) fn tag_colours(tag: &Tag) -> (Color32, Color32, Color32) {
         TagKind::Gate => (palette::TAG, palette::PAPER, palette::MUTED),
         TagKind::Blocked => (palette::BLOCKED, palette::PAPER, palette::BLOCKED_TEXT),
         TagKind::Hidden => (palette::SOFT, palette::PAPER, palette::FAINT),
+        // Outlined on white, unlike the filled "late" chip, and in words.
+        TagKind::Problem => (palette::LATE, palette::PAPER, palette::LATE),
         TagKind::Changed => (palette::CHANGED, palette::CHANGED_FILL, palette::CHANGED_TEXT),
     }
 }

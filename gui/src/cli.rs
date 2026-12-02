@@ -137,6 +137,8 @@ pub struct RefusalProblem {
     pub id: Option<String>,
     /// Other items it names.
     pub ids: Vec<String>,
+    /// The line in `path`, when the CLI knows it.
+    pub line: Option<u32>,
 }
 
 /// Run `cli args...` in `cwd`, writing `stdin` to it when given (else stdin
@@ -295,6 +297,20 @@ pub fn export(cli: &Cli, dir: &Path, timeout: Duration) -> Result<Snapshot, Prob
         error: e.to_string(),
         raw,
     })
+}
+
+/// `check --json` for the roadmap at `dir`, run like `export`: its
+/// problems, empty when it passes. A refusal other than check's own (a
+/// crash, a usage error from an older CLI) is the check failing to run.
+pub fn check(cli: &Cli, dir: &Path, timeout: Duration) -> Result<Vec<RefusalProblem>, Problem> {
+    let cwd = dir.parent().unwrap_or(dir);
+    let dir_arg = dir.display().to_string();
+    let raw = run(cli, &["check", "--dir", &dir_arg, "--json"], None, cwd, timeout)?;
+    match document(raw, timeout) {
+        Ok(_) => Ok(vec![]),
+        Err(Problem::Refused { rule, problems, .. }) if rule == "check" => Ok(problems),
+        Err(problem) => Err(problem),
+    }
 }
 
 /// A write command (`move`, `split`, `close`) for the roadmap at `dir`,
@@ -495,7 +511,37 @@ mod tests {
                 path: Some("items/b.md".into()),
                 id: Some("b".into()),
                 ids: vec!["x".into()],
+                line: None,
             }]
         );
+    }
+
+    fn checked(script: &str) -> Result<Vec<RefusalProblem>, Problem> {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("roadmap");
+        fs::create_dir(&dir).unwrap();
+        check(&cli(fake(tmp.path(), "fake-cli", script)), &dir, TIMEOUT)
+    }
+
+    #[test]
+    fn check_reads_its_problems_with_their_lines() {
+        let script = r#"echo '{"schema": 1, "ok": false, "warnings": [], "rule": "check", "message": "2 roadmap problem(s)", "open": 1, "archived": 0, "problems": [{"path": "items/f.md", "id": "f", "rule": "links", "line": 9, "message": "links to nope.md", "ids": []}, {"path": "README.md", "id": null, "rule": "generated", "line": null, "message": "stale", "ids": []}]}'; exit 1"#;
+        let problems = checked(script).unwrap();
+        assert_eq!(problems.len(), 2);
+        assert_eq!(problems[0].line, Some(9));
+        assert_eq!(problems[0].path.as_deref(), Some("items/f.md"));
+        assert_eq!(problems[1].id, None);
+    }
+
+    #[test]
+    fn a_clean_check_has_no_problems_and_a_crash_is_a_failure() {
+        let clean = r#"echo '{"schema": 1, "ok": true, "warnings": [], "open": 1, "archived": 0, "problems": []}'"#;
+        assert_eq!(checked(clean).unwrap(), vec![]);
+        let crash = r#"echo '{"schema": 1, "ok": false, "warnings": [], "rule": "crash", "message": "boom"}'; exit 2"#;
+        assert!(matches!(checked(crash), Err(Problem::Refused { rule, .. }) if rule == "crash"));
+        assert!(matches!(
+            checked("echo 'usage: roadmap'; exit 2"),
+            Err(Problem::NoJson { .. })
+        ));
     }
 }

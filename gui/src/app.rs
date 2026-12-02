@@ -92,6 +92,17 @@ impl App {
                         ctx.request_repaint();
                     });
                 }
+                Effect::Check { generation, dir } => {
+                    let (tx, ctx, resolved) = (self.tx.clone(), self.ctx.clone(), cli::resolve(&self.env));
+                    thread::spawn(move || {
+                        let result = match resolved {
+                            Ok(cli) => cli::check(&cli, &dir, cli::TIMEOUT),
+                            Err(tried) => Err(Problem::Missing { tried }),
+                        };
+                        let _ = tx.send(Msg::CheckDone { generation, result });
+                        ctx.request_repaint();
+                    });
+                }
                 Effect::Watch(dir) => {
                     let (tx, ctx) = (self.tx.clone(), self.ctx.clone());
                     let watched = dir.clone();

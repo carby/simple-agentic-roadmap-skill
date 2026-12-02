@@ -3,7 +3,7 @@
 //! selected item. Pure, so every state the tab draws is tested without a
 //! window; `ui::queue` only paints it.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use jiff::civil::Date;
 
@@ -68,6 +68,8 @@ pub enum TagKind {
     /// A dependency that isn't drawn: hidden by a collapse, the filter,
     /// Show archived or the fold.
     Hidden,
+    /// check reports problems on the item's file.
+    Problem,
     Changed,
 }
 
@@ -245,7 +247,13 @@ fn matches(item: &Item, needle: &str) -> bool {
             .any(|s| s.to_lowercase().contains(needle))
 }
 
-pub fn build(snapshot: &Snapshot, options: &Options, changed: &BTreeSet<String>, today: Date) -> Queue {
+pub fn build(
+    snapshot: &Snapshot,
+    options: &Options,
+    changed: &BTreeSet<String>,
+    problems: &BTreeMap<String, Vec<String>>,
+    today: Date,
+) -> Queue {
     let milestones: HashMap<&str, &Milestone> = snapshot.milestones.iter().map(|m| (m.id.as_str(), m)).collect();
     // Every item, open or archived, by id.
     let known: HashMap<&str, &Item> = snapshot
@@ -450,6 +458,7 @@ pub fn build(snapshot: &Snapshot, options: &Options, changed: &BTreeSet<String>,
                         &drawn,
                         needed.contains(&item.id),
                         changed.contains(&item.path),
+                        problems.get(&item.path).map(Vec::as_slice).unwrap_or_default(),
                         matches(item, &needle),
                         today,
                     )),
@@ -592,6 +601,7 @@ fn item_row(
     drawn: &HashSet<&str>,
     needed: bool,
     changed: bool,
+    problems: &[String],
     matches: bool,
     today: Date,
 ) -> ItemRow {
@@ -632,6 +642,14 @@ fn item_row(
             &format!("↑{dep}"),
             &format!("depends on {dep}, {why}"),
         ));
+    }
+    if !problems.is_empty() {
+        let text = if problems.len() == 1 {
+            "problem".to_string()
+        } else {
+            format!("{} problems", problems.len())
+        };
+        tags.push(tag(TagKind::Problem, &text, &problems.join("\n")));
     }
     if changed {
         tags.push(tag(
@@ -846,6 +864,7 @@ pub fn strip(item: &Item, snapshot: &Snapshot, today: Date) -> Strip {
             &HashSet::new(),
             false,
             false,
+            &[],
             false,
             today,
         )
@@ -1029,7 +1048,7 @@ pub mod tests {
     }
 
     fn build_with(s: &Snapshot, o: &Options) -> Queue {
-        build(s, o, &BTreeSet::new(), today())
+        build(s, o, &BTreeSet::new(), &BTreeMap::new(), today())
     }
 
     #[test]
@@ -1157,6 +1176,14 @@ pub mod tests {
             ],
         );
         let changed: BTreeSet<String> = ["items/a.md".to_string()].into();
+        let problems: BTreeMap<String, Vec<String>> = [
+            (
+                "items/a.md".to_string(),
+                vec!["[links] L9 one".into(), "[body] two".into()],
+            ),
+            ("items/b.md".to_string(), vec!["[bucket] three".into()]),
+        ]
+        .into();
         let q = build(
             &s,
             &Options {
@@ -1164,12 +1191,14 @@ pub mod tests {
                 ..Options::default()
             },
             &changed,
+            &problems,
             today(),
         );
         let texts = |id| row(&q, id).tags.iter().map(|t| t.text.clone()).collect::<Vec<_>>();
-        assert_eq!(texts("a"), ["gate", "changed"]);
+        assert_eq!(texts("a"), ["gate", "2 problems", "changed"]);
+        assert_eq!(row(&q, "a").tags[1].hover, "[links] L9 one\n[body] two");
         assert_eq!(row(&q, "a").tags[0].hover, "gate: the bar to clear");
-        assert_eq!(texts("b"), ["⊘ blocked_on"]);
+        assert_eq!(texts("b"), ["⊘ blocked_on", "problem"]);
         assert_eq!(texts("x"), ["shipped #7"]);
         assert_eq!(texts("y"), ["declined"]);
         assert!(row(&q, "y").declined);
@@ -1415,7 +1444,7 @@ pub mod tests {
                     archived_unfolded,
                     ..Options::default()
                 };
-                let q = build(&s, &o, &BTreeSet::new(), real_today);
+                let q = build(&s, &o, &BTreeSet::new(), &BTreeMap::new(), real_today);
                 for item in &s.items {
                     assert!(q.position(&item.id).is_some(), "{}: {}", dir.display(), item.id);
                 }
@@ -1424,7 +1453,7 @@ pub mod tests {
         }
 
         let s = export(&gui.join("tests/fixtures/queue-states/roadmap"));
-        let q = build(&s, &Options::default(), &BTreeSet::new(), real_today);
+        let q = build(&s, &Options::default(), &BTreeSet::new(), &BTreeMap::new(), real_today);
         assert!(row(&q, "base").chips[0].late.is_some(), "overdue is late");
         assert_eq!(row(&q, "fork-b").chips.len(), 3, "two chips and +1");
         assert_eq!(row(&q, "merge").tags[0].kind, TagKind::Gate);
@@ -1445,14 +1474,14 @@ pub mod tests {
             show_archived: true,
             ..Options::default()
         };
-        let q = build(&s, &shown, &BTreeSet::new(), real_today);
+        let q = build(&s, &shown, &BTreeSet::new(), &BTreeMap::new(), real_today);
         assert_eq!(keys(&q)[..3], ["§archived", "old-done", FOLD]);
         assert_eq!(row(&q, "old-done").tags[1].text, "↑old-root", "folded, so flagged");
         let unfolded = Options {
             archived_unfolded: true,
             ..shown
         };
-        let q = build(&s, &unfolded, &BTreeSet::new(), real_today);
+        let q = build(&s, &unfolded, &BTreeSet::new(), &BTreeMap::new(), real_today);
         assert!(q.position("old-root").unwrap() < q.position("old-done").unwrap());
         assert_eq!(row(&q, "old-declined").tags[0].kind, TagKind::Declined);
     }

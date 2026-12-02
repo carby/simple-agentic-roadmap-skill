@@ -3,6 +3,7 @@
 //! never commits.
 
 mod app;
+mod check;
 mod cli;
 mod edit;
 mod graph;
