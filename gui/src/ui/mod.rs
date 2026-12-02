@@ -1,6 +1,7 @@
 //! Drawing, and nothing else: every decision is in `state`, and every
 //! click comes back as an `Action` for the app to carry out.
 
+mod check;
 mod dialogs;
 mod graph;
 mod gutter;
@@ -93,6 +94,8 @@ pub struct UiState {
     pub edit_seen: Option<(u64, std::time::Instant)>,
     /// Give the refusal alert's OK the focus when it next shows.
     pub failed_focus: bool,
+    /// The Check panel's fold, focus and place.
+    pub check: check::Panel,
 }
 
 pub struct Context<'a> {
@@ -110,9 +113,18 @@ pub fn draw(ui: &mut egui::Ui, state: &State, view: &mut UiState, cx: &Context) 
             actions.push(Action::Msg(Msg::Reload));
         }
         menu::keys(ui.ctx(), state, view);
+        if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::F8)) {
+            check::open(state, view, &mut actions);
+        }
         // Back, forward and the next item first, before any arrow handler.
         item::keys(ui.ctx(), state, &mut actions);
+        let panel_keys = state.view == View::Queue && check::shows(state) && !view.check.collapsed;
+        let nothing_focused = ui.ctx().memory(|m| m.focused().is_none());
+        if panel_keys && nothing_focused && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Tab)) {
+            check::enter(view);
+        }
         match state.view {
+            View::Queue if panel_keys && view.check.has_focus => check::keys(ui.ctx(), view),
             View::Queue => queue::keys(ui.ctx(), state, view, &mut actions),
             View::Milestones => milestones::keys(ui.ctx(), state, view, &mut actions),
             View::Item(_) | View::Milestone(_) => graph::keys(ui.ctx(), state, view, &mut actions),
@@ -188,6 +200,15 @@ pub fn draw(ui: &mut egui::Ui, state: &State, view: &mut UiState, cx: &Context) 
                 {
                     actions.push(Action::Msg(Msg::Forward));
                 }
+                if ui
+                    .add_enabled(
+                        !state.check_problems().is_empty(),
+                        egui::Button::new("Check problems").shortcut_text("F8"),
+                    )
+                    .clicked()
+                {
+                    check::open(state, view, &mut actions);
+                }
                 if ui.add(egui::Button::new("Find").shortcut_text("/")).clicked() {
                     view.find_focus = true;
                     actions.push(Action::Msg(Msg::Find(Some(state.options.find.clone()))));
@@ -224,7 +245,12 @@ pub fn draw(ui: &mut egui::Ui, state: &State, view: &mut UiState, cx: &Context) 
         });
     });
 
-    egui::Panel::bottom("status").show(ui, |ui| status_bar(ui, state, view, cx));
+    let open_check = egui::Panel::bottom("status")
+        .show(ui, |ui| status_bar(ui, state, view, cx))
+        .inner;
+    if open_check {
+        check::open(state, view, &mut actions);
+    }
     let queue_shows = state.roadmap.is_some() && state.snapshot.is_some() && state.view == View::Queue;
     if queue_shows {
         egui::Panel::bottom("strip")
@@ -256,6 +282,7 @@ pub fn draw(ui: &mut egui::Ui, state: &State, view: &mut UiState, cx: &Context) 
             if shown.response.interact(egui::Sense::click()).secondary_clicked() {
                 actions.push(Action::Menu(page.id.clone()));
             }
+            check::band(ui, state, &page.id, view, &mut actions);
         } else if let Some(page) = state.milestone_page() {
             egui::Panel::top("page-header")
                 .frame(header)
@@ -270,6 +297,8 @@ pub fn draw(ui: &mut egui::Ui, state: &State, view: &mut UiState, cx: &Context) 
         let (headline, detail) = describe(problem);
         banner(ui, "problem", &headline, Some(&detail));
     }
+
+    check::panel(ui, state, view, &mut actions);
 
     egui::CentralPanel::default()
         .frame(egui::Frame::new().fill(palette::PAPER))
@@ -350,7 +379,9 @@ pub fn tabs(ui: &mut egui::Ui, state: &State, actions: &mut Vec<Action>) {
     }
 }
 
-fn status_bar(ui: &mut egui::Ui, state: &State, view: &UiState, cx: &Context) {
+/// The status bar; true when check's count was clicked.
+fn status_bar(ui: &mut egui::Ui, state: &State, view: &UiState, cx: &Context) -> bool {
+    let mut open_check = false;
     ui.horizontal_wrapped(|ui| {
         if let (Some(r), Some((_, seen))) = (&state.edit, view.edit_seen) {
             let waited = seen.elapsed();
@@ -391,13 +422,16 @@ fn status_bar(ui: &mut egui::Ui, state: &State, view: &UiState, cx: &Context) {
                     ),
                     None => "not in git".into(),
                 });
-                if !s.warnings.is_empty() {
+                ui.separator();
+                open_check = check::status(ui, state);
+                let warnings = unchecked_warnings(state);
+                if !warnings.is_empty() {
                     ui.separator();
                     ui.label(
-                        RichText::new(format!("{} warning(s)", s.warnings.len()))
+                        RichText::new(format!("{} warning(s)", warnings.len()))
                             .color(Color32::from_rgb(0xb0, 0x7a, 0x00)),
                     )
-                    .on_hover_text(s.warnings.join("\n"));
+                    .on_hover_text(warnings.join("\n"));
                 }
                 if let Some(at) = &state.loaded_at {
                     ui.separator();
@@ -415,6 +449,31 @@ fn status_bar(ui: &mut egui::Ui, state: &State, view: &UiState, cx: &Context) {
             ui.label("Loading…");
         }
     });
+    open_check
+}
+
+/// The export's warnings, less those about unreadable files that check
+/// already counts as problems, so one broken file isn't counted twice.
+fn unchecked_warnings(state: &State) -> Vec<&str> {
+    let Some(s) = &state.snapshot else {
+        return vec![];
+    };
+    let checked: Vec<&str> = state
+        .check_problems()
+        .iter()
+        .filter_map(|p| p.path.as_deref())
+        .collect();
+    let covered: Vec<String> = s
+        .unreadable
+        .iter()
+        .filter(|u| checked.contains(&u.path.as_str()))
+        .map(|u| format!("{}: ", u.path))
+        .collect();
+    s.warnings
+        .iter()
+        .map(String::as_str)
+        .filter(|w| !covered.iter().any(|c| w.starts_with(c.as_str())))
+        .collect()
 }
 
 fn banner(ui: &mut egui::Ui, id: &str, headline: &str, detail: Option<&str>) {
@@ -559,6 +618,8 @@ mod tests {
             include_str!("item.rs"),
             include_str!("../milestones.rs"),
             include_str!("milestones.rs"),
+            include_str!("check.rs"),
+            include_str!("../check.rs"),
         ];
         let mut missing = std::collections::BTreeSet::new();
         for source in sources {
