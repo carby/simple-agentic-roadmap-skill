@@ -11,16 +11,21 @@ pub const EDITS_FROM: (u64, u64, u64) = (3, 1, 0);
 
 /// Why editing is off for this CLI, or None when it is on.
 pub fn version_gate(version: &str) -> Option<String> {
+    let (a, b, c) = EDITS_FROM;
+    too_old(version).then(|| format!("Editing needs roadmap {a}.{b}.{c} or later; this roadmap runs {version}"))
+}
+
+/// Whether `version` is older than 3.1.0, the first release with
+/// `check --json` and the JSON write results; one that won't parse is too.
+pub fn too_old(version: &str) -> bool {
     let mut parts = version
         .split(|c: char| !c.is_ascii_digit())
         .map(|p| p.parse::<u64>().ok());
     let triple = (parts.next().flatten(), parts.next().flatten(), parts.next().flatten());
-    let ok = match triple {
-        (Some(a), Some(b), Some(c)) => (a, b, c) >= EDITS_FROM,
-        _ => false,
-    };
-    let (a, b, c) = EDITS_FROM;
-    (!ok).then(|| format!("Editing needs roadmap {a}.{b}.{c} or later; this roadmap runs {version}"))
+    match triple {
+        (Some(a), Some(b), Some(c)) => (a, b, c) < EDITS_FROM,
+        _ => true,
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
