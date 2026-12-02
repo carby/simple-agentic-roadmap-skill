@@ -669,9 +669,8 @@ export function cmdClose(rm: Roadmap, args: Args): number {
   let text = editFrontmatter(item.path, { remove: QUEUE_FIELDS, assign });
   text = retargetLinks(text, parent(item.path), parent(target), moves);
   // An old-style --outcome close without a note writes what it always wrote.
-  if (args.reason !== null || note !== null) {
-    text = `${text.trimEnd()}\n\n${closingParagraph(day, reason, args, note)}\n`;
-  }
+  const paragraph = args.reason !== null || note !== null ? closingParagraph(day, reason, args, note) : null;
+  if (paragraph !== null) text = `${text.trimEnd()}\n\n${paragraph}\n`;
   const as = reason === DEFAULT_REASON[outcome] ? outcome : `${outcome} (${reason})`;
   const closed = parse(target, true, text);
   refuseIfBreaking(
@@ -732,6 +731,7 @@ export function cmdClose(rm: Roadmap, args: Args): number {
     shipped_as: args.shipped_as ?? null,
     superseded_by: args.by ?? null,
     continued_in: args.rest ?? null,
+    paragraph,
     date: assign.closed,
   };
   return finish(rm, args, "close", item.id, lines, [closedChange], written, [item.path]);

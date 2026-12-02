@@ -16,7 +16,8 @@ passing `check` red.
   followed by `--note`, which a reason needs where it can't speak for
   itself. `--rest <id>` names the open item that carries on what this one
   didn't cover. done.md says why each item closed, and `export` gives every
-  archived item its `reason`. See [Conventions](references/conventions.md#why-an-item-closed).
+  archived item its `reason`. `close --json` returns the `paragraph`, so
+  `--dry-run --json` previews it. See [Conventions](references/conventions.md#why-an-item-closed).
 - **`[reason]`** checks an archived item's `reason`, `superseded_by` and
   `continued_in`.
 

@@ -176,6 +176,7 @@ test("close names the archive file, what it removed, and the links it rewrote", 
       shipped_as: "#7",
       superseded_by: null,
       continued_in: null,
+      paragraph: null,
       date: "2026-12-05",
     },
   ]);
