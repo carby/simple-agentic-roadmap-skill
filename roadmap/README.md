@@ -42,7 +42,6 @@ work is done. **Close it in the same branch as the code**, so it moves to
 ```mermaid
 flowchart LR
   subgraph b_now ["Now"]
-    i_gui_release["19 · Release the GUI as prebuilt binaries…"]
     i_agent_behaviour_evals["20 · Evals for how an agent uses the skill…"]
   end
   subgraph b_next ["Next"]
@@ -68,23 +67,19 @@ flowchart LR
   i_json_write_results --> i_gui_editing
   i_close_body --> i_gui_editing
   i_json_write_results --> i_gui_check_panel
-  m_gui_preview{{"GUI preview: the read-only view (2026-12-31)"}}
   m_gui_edit{{"GUI editing: change the roadmap from the GUI (2027-02-28)"}}
-  i_gui_release --> m_gui_preview
   i_json_write_results --> m_gui_edit
   i_close_body --> m_gui_edit
   i_gui_editing --> m_gui_edit
   i_gui_check_panel --> m_gui_edit
-  m_gui_preview --> i_drop_mermaid
   classDef ready stroke-width: 3px
-  class i_gui_release,i_agent_behaviour_evals,i_openspec_command_parity,i_explore_command,i_help_without_command,i_handoff_override,i_json_write_results,i_close_body,i_check_missing_dir,i_gui_font,i_gui_windows_polish ready
+  class i_agent_behaviour_evals,i_openspec_command_parity,i_explore_command,i_help_without_command,i_handoff_override,i_json_write_results,i_close_body,i_drop_mermaid,i_check_missing_dir,i_gui_font,i_gui_windows_polish ready
   classDef later stroke-dasharray: 5 5
   class i_epics,i_standalone_binary,i_reach_command later
 ```
 
-### Now (2)
+### Now (1)
 
-19. [Release the GUI as prebuilt binaries per platform](items/gui-release.md) — filed 2026-11-25<br>  **Due for:** GUI preview: the read-only view (2026-12-31)<br>  **Depends on:** [The GUI's frame in gui/: open a repo's roadmap through the CLI](archive/gui-scaffold.md) (shipped), [CI builds the GUI on Linux, macOS and Windows and keeps the binaries](archive/gui-ci-builds.md) (shipped)
 20. [Evals for how an agent uses the skill, not just for the script](items/agent-behaviour-evals.md) — filed 2026-09-25
 
 ### Next (12)
@@ -95,7 +90,7 @@ flowchart LR
 9. [Say when a global roadmap hands off to the pinned copy, and allow skipping it](items/handoff-override.md) — filed 2026-11-24
 10. [JSON results from the write commands, and check --json](items/json-write-results.md) — filed 2026-11-25<br>  **Due for:** GUI editing: change the roadmap from the GUI (2027-02-28)<br>  **Depends on:** [A versioned JSON read interface a GUI can drive](archive/gui-read-interface.md) (shipped)
 11. [close requires --body and appends the outcome and reasoning itself](items/close-body.md) — filed 2026-11-25<br>  **Due for:** GUI editing: change the roadmap from the GUI (2027-02-28)
-12. [Drop the Mermaid chart from the index](items/drop-mermaid.md) — filed 2026-11-12<br>  **Depends on:** [A versioned JSON read interface a GUI can drive](archive/gui-read-interface.md) (shipped), GUI preview: the read-only view (2026-12-31)
+12. [Drop the Mermaid chart from the index](items/drop-mermaid.md) — filed 2026-11-12<br>  **Depends on:** [A versioned JSON read interface a GUI can drive](archive/gui-read-interface.md) (shipped), GUI preview: the read-only view (2026-12-31, reached 2026-12-02)
 13. [Edit from the GUI: context menu, dialogs and refusals](items/gui-editing.md) — filed 2026-11-25<br>  **Due for:** GUI editing: change the roadmap from the GUI (2027-02-28)<br>  **Depends on:** [JSON results from the write commands, and check --json](items/json-write-results.md), [close requires --body and appends the outcome and reasoning itself](items/close-body.md), [The GUI's item page, with history and navigation](archive/gui-item-page.md) (shipped)
 14. [Show check problems in the GUI](items/gui-check-panel.md) — filed 2026-11-25<br>  **Due for:** GUI editing: change the roadmap from the GUI (2027-02-28)<br>  **Depends on:** [JSON results from the write commands, and check --json](items/json-write-results.md), [The GUI's item page, with history and navigation](archive/gui-item-page.md) (shipped)
 15. [check fails on a --dir that holds no roadmap](items/check-missing-dir.md) — filed 2026-11-26<br>  **Depends on:** [A versioned JSON read interface a GUI can drive](archive/gui-read-interface.md) (shipped)

@@ -12,7 +12,11 @@ append-only. See [`README.md`](README.md).
 
 ### Milestones (1)
 
-- **GUI preview: the read-only view** — 2026-12-31: 6 shipped
+- **GUI preview: the read-only view** — 2026-12-31: 7 shipped
+
+### 2026-12 (1)
+
+- **shipped** [Release the GUI as prebuilt binaries per platform](archive/gui-release.md) — closed 2026-12-02 as `#50, gui-v0.1.0` — for GUI preview: the read-only view (2026-12-31)
 
 ### 2026-11 (21)
 
