@@ -478,13 +478,14 @@ fn split(
 }
 
 /// An item picker: a combo box over `choices`, with "(none)" when optional.
-fn pick_item(ui: &mut egui::Ui, label: egui::Id, salt: &str, value: &mut String, choices: &[&Item], optional: bool) {
+fn pick_item(ui: &mut egui::Ui, label: egui::Id, value: &mut String, choices: &[&Item], optional: bool) {
     let shown = if value.is_empty() {
         "choose an item…".to_string()
     } else {
         value.clone()
     };
-    egui::ComboBox::from_id_salt(salt)
+    // Keyed by its label, which is unique in the dialog.
+    egui::ComboBox::from_id_salt(label)
         .selected_text(RichText::new(shown).font(mono(12.0)))
         .width(WIDTH - 40.0)
         .height(300.0)
@@ -568,7 +569,7 @@ fn close_form(
                     .filter(|i| i.text("outcome") == Some("shipped")),
             )
             .collect();
-        pick_item(ui, label, "close-by", &mut c.form.by, &choices, false);
+        pick_item(ui, label, &mut c.form.by, &choices, false);
     }
     if r.takes(Field::Note) {
         let label = field_label(ui, "Note: what happened, and why", r.needs(Field::Note));
@@ -581,7 +582,7 @@ fn close_form(
     }
     let label = field_label(ui, "The rest continues in", false);
     let open: Vec<&Item> = snapshot.items.iter().filter(|i| i.id != id).collect();
-    pick_item(ui, label, "close-rest", &mut c.form.rest, &open, true);
+    pick_item(ui, label, &mut c.form.rest, &open, true);
 
     // The dry run: once the form has what the reason needs, and has held
     // still for a moment.
