@@ -61,6 +61,13 @@ fn command(label: &str, cmd: &str, pick: Pick, enabled: bool) -> Entry {
     }
 }
 
+/// A shortcut with the platform's command key, spelled out: the bundled
+/// fonts have no ⌘ or ↩.
+pub fn key_name(rest: &str) -> String {
+    let command = if cfg!(target_os = "macos") { "Cmd" } else { "Ctrl" };
+    format!("{command}+{rest}")
+}
+
 /// The item a menu acts on: the page's, or the queue's selection.
 pub fn target(state: &State) -> Option<String> {
     match &state.view {
@@ -86,7 +93,7 @@ pub fn entries(state: &State, id: &str) -> (Vec<Entry>, Option<String>) {
     } else {
         list.push(entry("Open item page", "Enter", Pick::OpenPage));
     }
-    list.push(entry("Copy id", "Ctrl+Shift+C", Pick::CopyId));
+    list.push(entry("Copy id", &key_name("Shift+C"), Pick::CopyId));
     let current = item.map(|i| i.bucket().to_string()).unwrap_or_default();
     let sub = Bucket::ALL
         .iter()

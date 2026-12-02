@@ -106,7 +106,7 @@ cargo run -- [PATH] [--cli "<command>"]
 | F5 | Reload: run `export` again. During an edit, once the edit returns |
 | File › Open folder… | Open another repo or roadmap folder |
 | Right-click, Shift+F10, the Menu key | The selection's context menu (see [Editing](#editing)); on a Mac, fn+Shift+F10 |
-| Ctrl+Shift+C (⌘⇧C) | Copy the selected item's id, here and on its page |
+| Ctrl+Shift+C (Cmd+Shift+C on a Mac) | Copy the selected item's id, here and on its page |
 
 ## The Queue tab
 
@@ -306,7 +306,7 @@ the Menu key, or use the **Item** menu:
 - **Close…** offers the seven reasons `close --reason` takes, under Shipped
   and Declined, and asks only for what the chosen one needs. It previews the
   paragraph the CLI will append, from a dry run, and passes the note on
-  stdin (`--note -`). Enter makes a new line in the note; Ctrl+Enter (⌘↩)
+  stdin (`--note -`). Enter makes a new line in the note; Ctrl+Enter (Cmd+Enter on a Mac)
   closes.
 
 Each dialog shows the command it will run. Esc or Cancel closes it without

@@ -667,14 +667,7 @@ fn close_form(
         ready: write.is_some(),
         write,
         submit,
-        action: format!(
-            "Close item  {}",
-            if cfg!(target_os = "macos") {
-                "⌘↩"
-            } else {
-                "Ctrl+Enter"
-            }
-        ),
+        action: format!("Close item  {}", super::menu::key_name("Enter")),
     }
 }
 
