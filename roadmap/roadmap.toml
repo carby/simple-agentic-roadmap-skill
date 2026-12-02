@@ -12,5 +12,5 @@
 # adrs    = "docs/adr/{}.md"
 
 [milestones]
-gui-preview = { title = "GUI preview: the read-only view", date = 2026-12-31 }
+gui-preview = { title = "GUI preview: the read-only view", date = 2026-12-31, reached = 2026-12-02 }
 gui-edit = { title = "GUI editing: change the roadmap from the GUI", date = 2027-02-28 }
