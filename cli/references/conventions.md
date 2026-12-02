@@ -211,7 +211,41 @@ fields (`bucket`, `rank`, `blocked_on`) are removed, `depends_on` and
 closed = 2026-09-20
 outcome = "shipped"               # shipped | declined
 shipped_as = "pr-123"             # optional
+reason = "changed"                # optional: why it closed, when not the outcome's default
+superseded_by = "new-item"        # with reason = "superseded": the item that does it now
+continued_in = "other-item"       # optional: the open item that carries on the rest
 ```
+
+### Why an item closed
+
+`close <id> --reason <reason>` says why. Each reason implies the outcome, and
+needs or takes some flags:
+
+| Reason | Outcome | Needs | Takes | Use it when |
+|---|---|---|---|---|
+| `completed` | shipped | | `--as`, `--note` | it shipped; the default for `--outcome shipped` |
+| `as-planned` | shipped | `--as` | `--note` | it shipped as the item said |
+| `changed` | shipped | `--as`, `--note` | | it shipped, but the work changed or settled things; the note says what |
+| `rejected` | declined | | `--as`, `--note` | we won't do it; the default for `--outcome declined` |
+| `not-worth-it` | declined | `--note` | `--as` | it was weighed, or built, and the cost outweighed the value |
+| `superseded` | declined | `--by <id>` | `--as`, `--note` | another item does it now: an open one, or one that shipped |
+| `obsolete` | declined | `--note` | `--as` | the need went away |
+
+`--rest <id>` goes with any reason: the open item that carries on what this
+one didn't cover. `--note` is prose; `--note -` reads it from stdin, and
+`--note="..."` takes text that starts with a dash.
+
+`close` appends the outcome as a dated paragraph, then the note, e.g.
+``**2026-12-05: declined, superseded by `other`.** The old API is gone.`` It
+names items by id rather than linking them, because an archived entry is
+never relinked; done.md, which is regenerated, links them. `close --outcome`
+without `--reason` or `--note` writes no paragraph, as before 3.1.0.
+
+The default reasons (`completed`, `rejected`) claim nothing more than the
+outcome, so they aren't written: an entry without `reason` has its
+outcome's default. That keeps a plain close readable by a CLI from before
+3.1.0, whose `check` rejects the new fields. Upgrade CI first before using
+another reason or `--rest`.
 
 ## roadmap.toml
 
@@ -237,6 +271,7 @@ Every problem `check` reports ends in one of these tags.
 | `rank` | positive integer, unique within the bucket | `index --renumber` |
 | `depends` | `depends_on` is a list of ids naming open or shipped items or declared milestones, each ahead of the item: in an earlier bucket, or higher in the same one. `milestone` is a list of declared milestones, none named twice; items due for one (or an earlier one) come before items waiting on it, and no item waits on a milestone at or after the earliest one it is due for | reorder or `move` the items; drop a declined or missing dependency and re-argue the item; re-target an item due for a reached milestone. A passed or reached milestone stays in `depends_on` |
 | `supersedes` | `supersedes` names a declined archived item, not the item itself | point it at the declined item; for follow-up work on a shipped item use `depends_on` |
+| `reason` | an archived item's `reason` is one of close's reasons, agrees with its `outcome`, isn't the outcome's default, and has `superseded_by` exactly when it is `superseded` | archived entries are append-only, so fix it in the commit that closed it, before it merges |
 | `dates` | bare TOML dates (`2026-09-06`, not `"2026-09-06"`); none earlier than `filed` | unquote the date |
 | `body` | the prose says something (HTML comments don't count) | write the argument |
 | `refs` | every ref on an open item resolves | update the ref after a rename, or drop it |

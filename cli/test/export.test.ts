@@ -261,6 +261,7 @@ test(`the documents keep the shape json-schema-${SCHEMA}.json records`, () => {
       "items/broken.md": "no frontmatter\n",
       "items/odd.md": itemText(openMeta({ id: "odd", title: "Odd", bucket: "soon" })),
       "archive/older.md": itemText(closedMeta({ id: "older", title: "Older", depends_on: ["old"] })),
+      "archive/lost.md": itemText(closedMeta({ id: "lost", title: "Lost", outcome: "lost" })),
     },
     `version = "1.0.0"\n${MILESTONES}`,
   );
@@ -288,6 +289,7 @@ test(`the documents keep the shape json-schema-${SCHEMA}.json records`, () => {
         ["split", "a", "a2", "--title", "A2"],
         ["close", "c", "--outcome", "shipped", "--as", "#7"],
         ["close", "c", "--outcome", "declined"],
+        ["close", "c", "--reason", "superseded", "--by", "d", "--rest", "a"],
         ["decide", "--title", "T", "--body", "Why."],
         ["move", "c", "--bucket", "now", "--rank", "1"],
       ].map((args) => JSON.parse(run([...args, "--json", "--date", "2026-12-05"], rich()).stdout)),

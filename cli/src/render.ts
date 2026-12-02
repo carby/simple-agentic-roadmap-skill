@@ -13,7 +13,9 @@ import {
   load,
   type Milestone,
   Problem,
+  REASON_SPECS,
   type Roadmap,
+  reasonOf,
   UsageError,
 } from "./model.ts";
 import { exists, name } from "./pathlib.ts";
@@ -191,6 +193,13 @@ export function renderDone(
   milestones: Map<string, Milestone> = new Map(),
 ): string {
   const retries = new Map<string, Item[]>();
+  const byId = new Map<string, Item>();
+  for (const other of [...items, ...archived]) if (!byId.has(other.id)) byId.set(other.id, other);
+  // An item named by id, linked where it is now; a bare id if it is gone.
+  const link = (id: string): string => {
+    const o = byId.get(id);
+    return o ? `[${o.title}](${o.archived ? "archive" : "items"}/${name(o.path)})` : `\`${id}\``;
+  };
   for (const other of [...items, ...archived]) {
     const oldId = other.meta.supersedes;
     if (typeof oldId === "string") retries.set(oldId, [...(retries.get(oldId) ?? []), other]);
@@ -222,17 +231,24 @@ export function renderDone(
     lines.push(`### ${month} (${group.length})`, "");
     for (const item of group) {
       const shippedAs = truthy(item.meta.shipped_as) ? ` as \`${str(item.meta.shipped_as)}\`` : "";
-      let superseded = "";
-      const by = retries.get(item.id);
-      if (item.meta.outcome === "declined" && by?.length) {
-        const linked = by.map((o) => `[${o.title}](${o.archived ? "archive" : "items"}/${name(o.path)})`);
-        superseded = ` — superseded by ${linked.join(", ")}`;
+      let why = "";
+      const reason = reasonOf(item.meta);
+      const by = new Set(retries.get(item.id)?.map((o) => o.id));
+      if (reason === "superseded" && typeof item.meta.superseded_by === "string") {
+        // The item close named first, then any that say they try this again.
+        const named = item.meta.superseded_by;
+        why = ` — superseded by ${[named, ...[...by].filter((id) => id !== named)].map(link).join(", ")}`;
+      } else {
+        const words = reason === null ? null : REASON_SPECS[reason].words;
+        if (words) why = ` — ${words}`;
+        if (item.meta.outcome === "declined" && by.size) why += ` — superseded by ${[...by].map(link).join(", ")}`;
       }
+      if (typeof item.meta.continued_in === "string") why += ` — the rest in ${link(item.meta.continued_in)}`;
       const mids = dueIds(item);
       const dueFor = mids.length ? ` — for ${dueNames(mids, milestones)}` : "";
       lines.push(
         `- **${str(item.meta.outcome)}** [${item.title}](archive/${name(item.path)})` +
-          ` — closed ${str(item.meta.closed)}${shippedAs}${dueFor}${superseded}`,
+          ` — closed ${str(item.meta.closed)}${shippedAs}${dueFor}${why}`,
       );
     }
     lines.push("");

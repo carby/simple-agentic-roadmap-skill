@@ -45,7 +45,7 @@ work is done. **Close it in the same branch as the code**, so it moves to
 {{command}} new <id> --title "..." --bucket now   # file an item
 {{command}} move <id> --bucket now                # reprioritise (lands above its dependents, else at the bottom)
 {{command}} move <id> --rank 1                    # re-rank (or --above <id>); the items it passes shift
-{{command}} close <id> --outcome shipped --as <change-or-pr>   # in the same branch as the code
+{{command}} close <id> --reason completed --as <change-or-pr> --note "..."   # in the same branch as the code
 {{command}} decide --title "..." --body "..."      # log a decision that belongs to no single item
 {{command}} review                                # passed milestones and stale items (by hand, not in CI)
 {{command}} split <id> <new-id> --title "..."      # an item that turned out to be two pieces of work
@@ -110,4 +110,9 @@ files = ["src/app.py"]  # other kinds are declared in roadmap.toml
 
 `close` removes `bucket`, `rank` and `blocked_on`, and adds
 `closed = <date>`, `outcome = "shipped" | "declined"`, and optionally
-`shipped_as = "..."`.
+`shipped_as = "..."`. Its `--reason` says why it closed: `completed`,
+`as-planned` or `changed` for shipped work, `rejected`, `not-worth-it`,
+`superseded` or `obsolete` for declined. A reason other than the outcome's
+default (`completed`, `rejected`) is kept as `reason = "..."`, with
+`superseded_by = "<id>"` for `superseded`, and `--rest <id>` adds
+`continued_in = "<id>"`. It appends the closing line and `--note` to the prose.

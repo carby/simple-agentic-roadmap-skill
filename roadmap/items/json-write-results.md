@@ -25,3 +25,5 @@ Done when every write command and `check` take `--json`, the output is documente
 - `--dry-run` on the five write commands, so the GUI can ask whether an edit is allowed before offering it.
 - New documents give paths relative to the roadmap, as `export` does; `list --json` keeps its paths relative to where it ran.
 - Ships as 3.1.0; [close-body](close-body.md), the breaking change, follows as 4.0.0.
+
+**2026-12-02, later:** close-body turned out not to break anything (old `close --outcome` calls keep working), so both ship together as 3.1.0.

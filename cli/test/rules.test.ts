@@ -104,6 +104,36 @@ const CASES: Case[] = [
     { "items/sample.md": itemText(openMeta()), "items/other.md": itemText(openMeta({ id: "other" })) },
   ],
   [
+    "reason-unknown",
+    "reason",
+    "reason 'done' is not one of completed, as-planned",
+    { "archive/sample.md": itemText(closedMeta({ reason: "done" })) },
+  ],
+  [
+    "reason-wrong-outcome",
+    "reason",
+    "reason 'obsolete' means declined, but outcome is 'shipped'",
+    { "archive/sample.md": itemText(closedMeta({ reason: "obsolete" })) },
+  ],
+  [
+    "reason-default",
+    "reason",
+    "reason 'completed' is the default for shipped; leave it out",
+    { "archive/sample.md": itemText(closedMeta({ reason: "completed" })) },
+  ],
+  [
+    "reason-superseded-alone",
+    "reason",
+    "a superseded item names what superseded it in superseded_by",
+    { "archive/sample.md": itemText(closedMeta({ outcome: "declined", reason: "superseded" })) },
+  ],
+  [
+    "reason-stray-superseded-by",
+    "reason",
+    'superseded_by belongs to reason = "superseded"',
+    { "archive/sample.md": itemText(closedMeta({ outcome: "declined", superseded_by: "other" })) },
+  ],
+  [
     "supersedes-shipped",
     "supersedes",
     "supersedes 'old', which shipped; use depends_on for follow-up work",

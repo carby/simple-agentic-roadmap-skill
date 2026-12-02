@@ -128,6 +128,16 @@ Each item, open or archived:
 - `dependents`: the items, open and archived, whose `depends_on` names this
   one.
 
+Each archived item also has:
+
+- `reason`: why it closed, as `close --reason` takes it: `completed`,
+  `as-planned` or `changed` for shipped, `rejected`, `not-worth-it`,
+  `superseded` or `obsolete` for declined. An entry that names none has its
+  outcome's default (`completed`, `rejected`), so readers never need a
+  fallback of their own. It is null when the frontmatter's `outcome` or
+  `reason` is invalid, which `check` reports. New reasons may be added under
+  schema 1, so a reader should keep a fallback for a value it doesn't know.
+
 Each open item also has:
 
 - `state`: `ready`, `waiting`, `later`, or null for an invalid bucket. An
@@ -177,7 +187,7 @@ command. Before 3.0.0, `list --json` printed the bare array that is now
 | `created` | `new`, `split` | null | its place | `placeholder`: whether the body is still the placeholder `check` rejects |
 | `moved` | `move` | its place | its place | `unblocked`: true when it left Later and lost `blocked_on` |
 | `shifted` | `move`, `split` | its place | its place | |
-| `closed` | `close` | its place | null | `outcome`, `shipped_as` (null without `--as`), `date`. `path` is the archive file |
+| `closed` | `close` | its place | null | `outcome`, `reason`, `shipped_as` (null without `--as`), `superseded_by` and `continued_in` (null when unused), `date`. `path` is the archive file |
 | `decided` | `decide` | null | null | `date`, `title`. `id` is null, and `path` is `decisions.md` |
 
 - `written`: every file written, once each: item files, the files whose

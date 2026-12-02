@@ -20,7 +20,7 @@ import {
 } from "./commands.ts";
 import { cmdInit, cmdUpdate, TOOLS } from "./install.ts";
 import { emitFailure, JsonContext, JsonFailure, RefusalError } from "./json.ts";
-import { BUCKETS, ConfigError, OUTCOMES, openRoadmap, type Roadmap, UsageError, VERSION } from "./model.ts";
+import { BUCKETS, ConfigError, OUTCOMES, openRoadmap, REASONS, type Roadmap, UsageError, VERSION } from "./model.ts";
 import { PACKAGE_NAME } from "./package.ts";
 import { isDir, join } from "./pathlib.ts";
 import { Day, repr } from "./py.ts";
@@ -273,8 +273,27 @@ export const COMMANDS: Record<string, Command> = {
     options: [
       DIR,
       DATE,
-      { flag: "--outcome", dest: "outcome", required: true, choices: OUTCOMES },
+      {
+        flag: "--reason",
+        dest: "reason",
+        choices: REASONS,
+        help: "why it closed; it implies the outcome (see references/conventions.md)",
+      },
+      {
+        flag: "--outcome",
+        dest: "outcome",
+        choices: OUTCOMES,
+        help: "shipped or declined, with that outcome's default reason: completed or rejected",
+      },
       { flag: "--as", dest: "shipped_as", help: "what it shipped as: a change, PR or release name" },
+      { flag: "--note", dest: "note", help: "why, in prose, appended after the closing line; - reads stdin" },
+      { flag: "--by", dest: "by", metavar: "ID", help: "for --reason superseded: the item that does it now" },
+      {
+        flag: "--rest",
+        dest: "rest",
+        metavar: "ID",
+        help: "an open item that carries on what this one didn't cover",
+      },
       DRY_RUN,
       JSON_FLAG,
     ],
@@ -346,8 +365,11 @@ function help(command?: string): never {
   throw new Exit(0);
 }
 
-/** Whether argparse would read `arg` as an option rather than a value. */
-function looksLikeOption(arg: string): boolean {
+/** Whether argparse would read `arg` as an option rather than a value. As
+ * argparse does, `--flag=value` for one of the command's `flags` is an option
+ * even when the value holds a space, as a note can. */
+function looksLikeOption(arg: string, flags: readonly string[] = []): boolean {
+  if (arg.includes("=") && flags.includes(arg.slice(0, arg.indexOf("=")))) return true;
   return arg.startsWith("-") && arg !== "-" && !/^-\d+$|^-\d*\.\d+$/.test(arg) && !arg.includes(" ");
 }
 
@@ -409,10 +431,11 @@ export function parseArgs(argv: string[]): Args {
   const seen: Option[] = [];
   const positionals: string[] = [];
   const rest = argv.slice(index + 1);
+  const flags = spec.options.map((o) => o.flag);
   let onlyPositionals = false;
   for (let i = 0; i < rest.length; i++) {
     const arg = rest[i] as string;
-    if (onlyPositionals || !looksLikeOption(arg)) {
+    if (onlyPositionals || !looksLikeOption(arg, flags)) {
       positionals.push(arg);
       continue;
     }
@@ -438,7 +461,8 @@ export function parseArgs(argv: string[]): Args {
     let value = inline;
     if (value === undefined) {
       const next = rest[i + 1];
-      if (next === undefined || looksLikeOption(next)) fail(`argument ${option.flag}: expected one argument`, command);
+      if (next === undefined || looksLikeOption(next, flags))
+        fail(`argument ${option.flag}: expected one argument`, command);
       value = next;
       i++;
     }

@@ -43,7 +43,7 @@ work is done. **Close it in the same branch as the code**, so it moves to
 flowchart LR
   subgraph b_now ["Now"]
     i_json_write_results["1 · JSON results from the write commands…"]
-    i_close_body["2 · close requires --body and appends the…"]
+    i_close_body["2 · close takes a reason, and writes the…"]
     i_gui_editing["3 · Edit from the GUI: context menu…"]
     i_gui_check_panel["4 · Show check problems in the GUI"]
     i_gui_windows_polish["5 · Windows polish for the GUI: no console…"]
@@ -84,8 +84,8 @@ flowchart LR
 ### Now (8)
 
 1. [JSON results from the write commands, and check --json](items/json-write-results.md) — filed 2026-11-25<br>  **Due for:** GUI editing: change the roadmap from the GUI (2027-02-28)<br>  **Depends on:** [A versioned JSON read interface a GUI can drive](archive/gui-read-interface.md) (shipped)
-2. [close requires --body and appends the outcome and reasoning itself](items/close-body.md) — filed 2026-11-25<br>  **Due for:** GUI editing: change the roadmap from the GUI (2027-02-28)
-3. [Edit from the GUI: context menu, dialogs and refusals](items/gui-editing.md) — filed 2026-11-25<br>  **Due for:** GUI editing: change the roadmap from the GUI (2027-02-28)<br>  **Depends on:** [JSON results from the write commands, and check --json](items/json-write-results.md), [close requires --body and appends the outcome and reasoning itself](items/close-body.md), [The GUI's item page, with history and navigation](archive/gui-item-page.md) (shipped)
+2. [close takes a reason, and writes the closing paragraph itself](items/close-body.md) — filed 2026-11-25<br>  **Due for:** GUI editing: change the roadmap from the GUI (2027-02-28)
+3. [Edit from the GUI: context menu, dialogs and refusals](items/gui-editing.md) — filed 2026-11-25<br>  **Due for:** GUI editing: change the roadmap from the GUI (2027-02-28)<br>  **Depends on:** [JSON results from the write commands, and check --json](items/json-write-results.md), [close takes a reason, and writes the closing paragraph itself](items/close-body.md), [The GUI's item page, with history and navigation](archive/gui-item-page.md) (shipped)
 4. [Show check problems in the GUI](items/gui-check-panel.md) — filed 2026-11-25<br>  **Due for:** GUI editing: change the roadmap from the GUI (2027-02-28)<br>  **Depends on:** [JSON results from the write commands, and check --json](items/json-write-results.md), [The GUI's item page, with history and navigation](archive/gui-item-page.md) (shipped)
 5. [Windows polish for the GUI: no console window, no leftover processes](items/gui-windows-polish.md) — filed 2026-12-01<br>  **Due for:** GUI editing: change the roadmap from the GUI (2027-02-28)
 6. [Name a CLI too old for the GUI, and the copy that ran](items/gui-old-cli.md) — filed 2026-12-02<br>  **Due for:** GUI editing: change the roadmap from the GUI (2027-02-28)<br>  **Depends on:** [A versioned JSON read interface a GUI can drive](archive/gui-read-interface.md) (shipped)
@@ -115,7 +115,7 @@ flowchart LR
 node cli/bin/roadmap.js new <id> --title "..." --bucket now   # file an item
 node cli/bin/roadmap.js move <id> --bucket now                # reprioritise (lands above its dependents, else at the bottom)
 node cli/bin/roadmap.js move <id> --rank 1                    # re-rank (or --above <id>); the items it passes shift
-node cli/bin/roadmap.js close <id> --outcome shipped --as <change-or-pr>   # in the same branch as the code
+node cli/bin/roadmap.js close <id> --reason completed --as <change-or-pr> --note "..."   # in the same branch as the code
 node cli/bin/roadmap.js decide --title "..." --body "..."      # log a decision that belongs to no single item
 node cli/bin/roadmap.js review                                # passed milestones and stale items (by hand, not in CI)
 node cli/bin/roadmap.js split <id> <new-id> --title "..."      # an item that turned out to be two pieces of work
@@ -180,4 +180,9 @@ files = ["src/app.py"]  # other kinds are declared in roadmap.toml
 
 `close` removes `bucket`, `rank` and `blocked_on`, and adds
 `closed = <date>`, `outcome = "shipped" | "declined"`, and optionally
-`shipped_as = "..."`.
+`shipped_as = "..."`. Its `--reason` says why it closed: `completed`,
+`as-planned` or `changed` for shipped work, `rejected`, `not-worth-it`,
+`superseded` or `obsolete` for declined. A reason other than the outcome's
+default (`completed`, `rejected`) is kept as `reason = "..."`, with
+`superseded_by = "<id>"` for `superseded`, and `--rest <id>` adds
+`continued_in = "<id>"`. It appends the closing line and `--note` to the prose.

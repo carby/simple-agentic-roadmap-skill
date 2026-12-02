@@ -9,6 +9,17 @@ passing `check` red.
 
 ## Unreleased
 
+- **`close` takes a reason.** `--reason` says why an item closed, from a
+  fixed set that implies the outcome: `completed`, `as-planned` or `changed`
+  for shipped work, `rejected`, `not-worth-it`, `superseded` (`--by <id>`) or
+  `obsolete` for declined. `close` appends a dated paragraph saying so,
+  followed by `--note`, which a reason needs where it can't speak for
+  itself. `--rest <id>` names the open item that carries on what this one
+  didn't cover. done.md says why each item closed, and `export` gives every
+  archived item its `reason`. See [Conventions](references/conventions.md#why-an-item-closed).
+- **`[reason]`** checks an archived item's `reason`, `superseded_by` and
+  `continued_in`.
+
 - **The write commands answer in JSON.** `new`, `move`, `split`, `close`
   and `decide` take `--json`, and print one document saying what changed:
   each item created, moved, shifted, closed or decided, with its place
@@ -24,6 +35,18 @@ passing `check` red.
   too.
 
 Text output is unchanged.
+
+### Upgrade notes
+
+- `close --outcome shipped|declined` keeps working, with its default reason
+  (`completed`, `rejected`), and writes what it wrote before. A bare
+  `close <id>` is still an error.
+- A non-default reason, `--rest`, writes `reason`, `superseded_by` or
+  `continued_in`, which a CLI before this release rejects as unknown fields.
+  Upgrade everyone, CI and the merge driver included, before using them.
+- An item whose closing paragraph was written by hand before `close`, as
+  SKILL.md used to ask, gets a second one if `close` is also given a reason
+  or a note.
 
 ## 3.0.0 — 2026-12-02
 
