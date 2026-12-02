@@ -7,7 +7,7 @@ notes** say what you have to do after `update`. Where a release changes the
 rules `check` enforces, it says so there, because a stricter rule can turn a
 passing `check` red.
 
-## Unreleased
+## 3.1.0 — 2026-12-02
 
 - **`close` takes a reason.** `--reason` says why an item closed, from a
   fixed set that implies the outcome: `completed`, `as-planned` or `changed`
