@@ -268,6 +268,18 @@ test("--json names the reason and the items it points to", () => {
   assert.equal(doc.lines.at(-1), "Closed a as declined (superseded): roadmap/archive/a.md.");
 });
 
+test("--dry-run --json previews the paragraph, byte for byte what is appended", () => {
+  const root = roadmap();
+  const args = ["a", "--reason", "changed", "--as", "#9", "--note", "Smaller."];
+  const doc: Doc = JSON.parse(close(root, [...args, "--dry-run", "--json"]).stdout);
+  const { paragraph } = doc.changes[0];
+  assert.equal(paragraph, "**2026-12-05: shipped in #9, changed from the plan.** Smaller.");
+  close(root, args);
+  assert.ok(archived(root, "a").endsWith(`\n\n${paragraph}\n`));
+  const plain: Doc = JSON.parse(close(roadmap(), ["a", "--outcome", "shipped", "--as", "#1", "--json"]).stdout);
+  assert.equal(plain.changes[0].paragraph, null);
+});
+
 test("export gives every archived item its reason", () => {
   const root = roadmap();
   close(root, ["a", "--reason", "obsolete", "--note", "Gone."]);

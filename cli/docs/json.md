@@ -187,7 +187,7 @@ command. Before 3.0.0, `list --json` printed the bare array that is now
 | `created` | `new`, `split` | null | its place | `placeholder`: whether the body is still the placeholder `check` rejects |
 | `moved` | `move` | its place | its place | `unblocked`: true when it left Later and lost `blocked_on` |
 | `shifted` | `move`, `split` | its place | its place | |
-| `closed` | `close` | its place | null | `outcome`, `reason`, `shipped_as` (null without `--as`), `superseded_by` and `continued_in` (null when unused), `date`. `path` is the archive file |
+| `closed` | `close` | its place | null | `outcome`, `reason`, `shipped_as` (null without `--as`), `superseded_by` and `continued_in` (null when unused), `paragraph` (the closing paragraph appended to the item, so `--dry-run` previews it; null for an `--outcome` close without `--note`, which appends none), `date`. `path` is the archive file |
 | `decided` | `decide` | null | null | `date`, `title`. `id` is null, and `path` is `decisions.md` |
 
 - `written`: every file written, once each: item files, the files whose

@@ -91,6 +91,7 @@
     "$.changes[].before.rank": "number",
     "$.changes[].change": "string",
     "$.changes[].continued_in": "null|string",
+    "$.changes[].paragraph": "null|string",
     "$.changes[].date": "string",
     "$.changes[].id": "null|string",
     "$.changes[].outcome": "string",
