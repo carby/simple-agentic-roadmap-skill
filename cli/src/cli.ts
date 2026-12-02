@@ -19,7 +19,7 @@ import {
   out,
 } from "./commands.ts";
 import { cmdInit, cmdUpdate, TOOLS } from "./install.ts";
-import { emitFailure, JsonContext, JsonFailure } from "./json.ts";
+import { emitFailure, JsonContext, JsonFailure, RefusalError } from "./json.ts";
 import { BUCKETS, ConfigError, OUTCOMES, openRoadmap, type Roadmap, UsageError, VERSION } from "./model.ts";
 import { PACKAGE_NAME } from "./package.ts";
 import { isDir, join } from "./pathlib.ts";
@@ -70,6 +70,18 @@ const DIR: Option = {
   help: "the roadmap directory (default: roadmap)",
 };
 const DATE: Option = { flag: "--date", dest: "date", type: date, help: "use this date instead of today (YYYY-MM-DD)" };
+const JSON_FLAG: Option = {
+  flag: "--json",
+  dest: "json",
+  kind: "flag",
+  help: "print one JSON document saying what it did, or why not (see docs/json.md)",
+};
+const DRY_RUN: Option = {
+  flag: "--dry-run",
+  dest: "dry_run",
+  kind: "flag",
+  help: "check and report the change, or the refusal, and write nothing",
+};
 const BLOCKED_ON: Option = {
   flag: "--blocked-on",
   dest: "blocked_on",
@@ -112,6 +124,7 @@ export const COMMANDS: Record<string, Command> = {
     options: [
       DIR,
       { flag: "--base", dest: "base", help: "git ref to hold archive/ append-only against, e.g. origin/main" },
+      { ...JSON_FLAG, help: "every problem as one JSON document (see docs/json.md)" },
     ],
   },
   review: {
@@ -181,6 +194,8 @@ export const COMMANDS: Record<string, Command> = {
       { flag: "--supersedes", dest: "supersedes", metavar: "ID", help: "the declined item this one tries again" },
       { flag: "--ref", dest: "ref", kind: "append", metavar: "KIND:VALUE", help: "repeatable, e.g. files:src/app.py" },
       { flag: "--body", dest: "body", help: "the prose; a placeholder that fails `check` otherwise" },
+      DRY_RUN,
+      JSON_FLAG,
     ],
   },
   split: {
@@ -195,6 +210,8 @@ export const COMMANDS: Record<string, Command> = {
       DATE,
       { flag: "--title", dest: "title", required: true },
       { flag: "--body", dest: "body", help: "the new item's prose; a placeholder that fails `check` otherwise" },
+      DRY_RUN,
+      JSON_FLAG,
     ],
   },
   list: {
@@ -232,6 +249,8 @@ export const COMMANDS: Record<string, Command> = {
       { flag: "--rank", dest: "rank", type: rank, help: "the rank to take, shifting the items in between" },
       { flag: "--above", dest: "above", metavar: "ID", help: "land directly above this open item" },
       BLOCKED_ON,
+      DRY_RUN,
+      JSON_FLAG,
     ],
     exclusive: ["--rank", "--above"],
   },
@@ -243,6 +262,8 @@ export const COMMANDS: Record<string, Command> = {
       DATE,
       { flag: "--title", dest: "title", required: true, help: "the decision, in one line" },
       { flag: "--body", dest: "body", required: true, help: "why, and what it rules out" },
+      DRY_RUN,
+      JSON_FLAG,
     ],
   },
   close: {
@@ -254,6 +275,8 @@ export const COMMANDS: Record<string, Command> = {
       DATE,
       { flag: "--outcome", dest: "outcome", required: true, choices: OUTCOMES },
       { flag: "--as", dest: "shipped_as", help: "what it shipped as: a change, PR or release name" },
+      DRY_RUN,
+      JSON_FLAG,
     ],
   },
 };
@@ -471,6 +494,7 @@ export function main(argv: string[]): number {
     return run(argv, ctx);
   } catch (exc) {
     if (exc instanceof JsonFailure) return emitFailure(ctx, exc);
+    if (exc instanceof RefusalError) return emitFailure(ctx, exc.failure());
     if (exc instanceof ConfigError) {
       return emitFailure(ctx, new JsonFailure("config", exc.message.replace(/ \[config\]$/, ""), 2));
     }

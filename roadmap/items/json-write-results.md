@@ -18,3 +18,10 @@ It needs:
 Both follow the `--json` contract gui-read-interface sets: one document on stdout whatever happens, with `schema` and `ok`, warnings in the document, and an exit code that agrees with `ok`. Scripts and agents get the same benefit.
 
 Done when every write command and `check` take `--json`, the output is documented under the same schema version, and tests fail when its shape changes without the version moving. The GUI's editing ([gui-editing](gui-editing.md)) and its check panel ([gui-check-panel](gui-check-panel.md)) depend on it; its read-only view doesn't.
+
+**2026-12-02:** settled in the plan, after a review:
+- Every write command and `check` answer in schema 1, which only gains documents and fields: write results are `{command, id, dry_run, lines, changes, written, removed}`, with each change `created`, `moved`, `shifted`, `closed` or `decided` and its place before and after; `check --json` lists its problems. The text output doesn't change by a byte.
+- A refusal is a new failure, `refused`, carrying the problems the edit would add. Each problem names the file it sits on (`path`, `id`) and the other items and milestones its message names (`ids`), so the GUI finds the blocker without parsing the message.
+- `--dry-run` on the five write commands, so the GUI can ask whether an edit is allowed before offering it.
+- New documents give paths relative to the roadmap, as `export` does; `list --json` keeps its paths relative to where it ran.
+- Ships as 3.1.0; [close-body](close-body.md), the breaking change, follows as 4.0.0.

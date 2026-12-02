@@ -276,22 +276,23 @@ export function dependsProblems(item: Item, byId: Map<string, Item>, milestones:
   }
   if (item.archived) return [];
 
-  const problems: string[] = [];
+  const problems: [string, string[]][] = [];
   const mine = due(item, milestones);
   const mids = dueIds(item);
-  if (new Set(mids).size !== mids.length) problems.push("milestone names a milestone more than once");
+  if (new Set(mids).size !== mids.length) problems.push(["milestone names a milestone more than once", []]);
   for (const mid of new Set(mids)) {
     const m = milestones.get(mid);
     if (m === undefined) {
-      problems.push(`is due for milestone ${repr(mid)}, which roadmap.toml does not declare`);
+      problems.push([`is due for milestone ${repr(mid)}, which roadmap.toml does not declare`, [mid]]);
     } else if (m.reached) {
-      problems.push(
+      problems.push([
         `is due for ${repr(m.id)}, which was reached on ${m.reached}; re-target the item, or remove` +
           " `reached` from the milestone",
-      );
+        [m.id],
+      ]);
     }
   }
-  if (new Set(deps).size !== deps.length) problems.push("depends_on names an item more than once");
+  if (new Set(deps).size !== deps.length) problems.push(["depends_on names an item more than once", []]);
   for (const depId of new Set(deps as string[])) {
     const dep = byId.get(depId);
     const waitsFor = dep === undefined ? milestones.get(depId) : undefined;
@@ -299,25 +300,36 @@ export function dependsProblems(item: Item, byId: Map<string, Item>, milestones:
     const there = dep ? position(dep) : null;
     const later = mine && dep && !dep.archived ? due(dep, milestones) : undefined;
     if (depId === item.id) {
-      problems.push("depends on itself");
+      problems.push(["depends on itself", []]);
     } else if (waitsFor) {
       if (mine && waitsFor.reached === null && waitsFor.date.ordinal >= mine.date.ordinal) {
-        problems.push(`is due for ${repr(mine.id)} (${mine.date}) but waits on ${repr(depId)} (${waitsFor.date})`);
+        problems.push([
+          `is due for ${repr(mine.id)} (${mine.date}) but waits on ${repr(depId)} (${waitsFor.date})`,
+          [mine.id, depId],
+        ]);
       }
     } else if (dep === undefined) {
-      problems.push(`depends on ${repr(depId)}, which is not an open or archived item, or a declared milestone`);
+      problems.push([
+        `depends on ${repr(depId)}, which is not an open or archived item, or a declared milestone`,
+        [depId],
+      ]);
     } else if (dep.archived && dep.meta.outcome === "declined") {
-      problems.push(`depends on ${repr(depId)}, which was declined; drop the dependency or re-scope this item`);
+      problems.push([
+        `depends on ${repr(depId)}, which was declined; drop the dependency or re-scope this item`,
+        [depId],
+      ]);
     } else if (here && there && after(there, here)) {
-      problems.push(
+      problems.push([
         `depends on ${repr(depId)} (${repr(dep.bucket)}, rank ${dep.rank}), which must come first:` +
           ` in an earlier bucket, or higher in ${repr(item.bucket)}`,
-      );
+        [depId],
+      ]);
     } else if (mine && later && later.date.ordinal > mine.date.ordinal) {
-      problems.push(
+      problems.push([
         `is due for ${repr(mine.id)} (${mine.date}) but depends on ${repr(depId)}, which is due later, for` +
           ` ${repr(later.id)} (${later.date})`,
-      );
+        [mine.id, depId, later.id],
+      ]);
     }
   }
   const here = position(item);
@@ -330,12 +342,13 @@ export function dependsProblems(item: Item, byId: Map<string, Item>, milestones:
   const other = late[late.length - 1];
   if (other) {
     const latest = latestOf(pending(item, byId, milestones));
-    problems.push(
+    problems.push([
       `depends on milestone ${repr(latest.id)} (${latest.date}), but ${repr(other.id)} (${repr(other.bucket)}, rank` +
         ` ${other.rank}) is due by then and must come first: in an earlier bucket, or higher in ${repr(item.bucket)}`,
-    );
+      [latest.id, other.id],
+    ]);
   }
-  return problems.map((message) => new Problem(item.path, "depends", message));
+  return problems.map(([message, ids]) => new Problem(item.path, "depends", message, null, ids));
 }
 
 /** A second attempt at a declined idea names the item it tries again, so a
@@ -352,7 +365,7 @@ export function supersedesProblems(item: Item, byId: Map<string, Item>): Problem
   else if (old.meta.outcome !== "declined") {
     message = `supersedes ${repr(oldId)}, which ${str(old.meta.outcome)}; use depends_on for follow-up work`;
   } else return [];
-  return [new Problem(item.path, "supersedes", message)];
+  return [new Problem(item.path, "supersedes", message, null, oldId === item.id ? [] : [oldId])];
 }
 
 function rankProblems(item: Item): Problem[] {
@@ -525,7 +538,9 @@ function collisionProblems(items: Item[]): Problem[] {
     if (other === undefined) ranks.set(key, item.path);
     else if (other !== item.path) {
       problems.push(
-        new Problem(item.path, "rank", `rank ${item.rank} is already taken in ${repr(item.bucket)} by ${other}`),
+        new Problem(item.path, "rank", `rank ${item.rank} is already taken in ${repr(item.bucket)} by ${other}`, null, [
+          stem(other),
+        ]),
       );
     }
   }
@@ -551,7 +566,7 @@ function idProblems(everything: Item[], milestones: Map<string, Milestone>): Pro
       first.archived !== item.archived
         ? `id ${repr(item.id)} is both open and archived (also ${first.path})`
         : `duplicate id ${repr(item.id)}, also in ${first.path}`;
-    problems.push(new Problem(item.path, "ids", message));
+    problems.push(new Problem(item.path, "ids", message, null, [stem(first.path)]));
   }
   return problems;
 }

@@ -6,8 +6,8 @@
  * test/fixtures/json-schema-<SCHEMA>.json holds the shape the tests keep. */
 
 import { gitStatus, lastCommits } from "./git.ts";
-import { type Item, load, type Roadmap, VERSION } from "./model.ts";
-import { relpath, resolve } from "./pathlib.ts";
+import { type Item, load, type Problem, type Roadmap, UsageError, VERSION } from "./model.ts";
+import { parent, relpath, resolve, stem } from "./pathlib.ts";
 import { cmp, Float, isDict, jsonDumps } from "./py.ts";
 import { awaited, byIdOf, dependsOn, dueIds, positionKey, waitsOf } from "./rules.ts";
 
@@ -32,6 +32,67 @@ export class JsonFailure extends Error {
     this.extra = extra;
   }
 }
+
+/** A path as the documents give it: relative to the roadmap directory, as
+ * `export` gives item paths. */
+export function dirPath(rm: Roadmap, path: string): string {
+  return relpath(resolve(path), resolve(rm.dir));
+}
+
+/** A problem as a document. `id` is the item the problem sits on (the file's
+ * stem, for a file in items/ or archive/), else null; `ids` are the other
+ * items and milestones its message names. */
+export function problemDoc(rm: Roadmap, p: Problem): Record<string, unknown> {
+  const folder = resolve(parent(p.path));
+  const inItems = folder === resolve(rm.itemsDir) || folder === resolve(rm.archiveDir);
+  return {
+    path: dirPath(rm, p.path),
+    id: inItems && p.path.endsWith(".md") ? stem(p.path) : null,
+    rule: p.rule,
+    line: p.line,
+    message: p.message,
+    ids: p.ids,
+  };
+}
+
+/** A write command refused because its result would break the roadmap. The
+ * message is the text a person reads; the JSON document carries the problems,
+ * made into documents here, where the roadmap is known. */
+export class RefusalError extends UsageError {
+  readonly command: string;
+  readonly id: string | null;
+  readonly doing: string;
+  readonly problems: Record<string, unknown>[];
+
+  constructor(rm: Roadmap, command: string, id: string | null, doing: string, problems: Problem[]) {
+    super(`${doing} would break the roadmap:\n${problems.map((p) => `  ${p}`).join("\n")}`);
+    this.command = command;
+    this.id = id;
+    this.doing = doing;
+    this.problems = problems.map((p) => problemDoc(rm, p));
+  }
+
+  failure(): JsonFailure {
+    return new JsonFailure("refused", `${this.doing} would break the roadmap`, 2, {
+      command: this.command,
+      id: this.id,
+      problems: this.problems,
+    });
+  }
+}
+
+/** Where an open item sits, as a write result gives it. */
+export type Place = { bucket: string; rank: number };
+
+/** One item a write command changed. */
+export type Change = {
+  id: string | null;
+  change: "created" | "moved" | "shifted" | "closed" | "decided";
+  path: string;
+  before: Place | null;
+  after: Place | null;
+  [extra: string]: unknown;
+};
 
 /** One document on stdout. */
 export function emit(ctx: JsonContext, doc: Record<string, unknown>): void {

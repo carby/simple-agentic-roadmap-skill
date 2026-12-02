@@ -5,7 +5,7 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { editFrontmatter, itemText } from "./edit.ts";
 import { appendOnlyProblems, committedDate, lastCommits } from "./git.ts";
-import { emit, JsonFailure, snapshot } from "./json.ts";
+import { type Change, dirPath, emit, JsonFailure, problemDoc, RefusalError, snapshot } from "./json.ts";
 import {
   BUCKETS,
   DECISIONS_INTRO,
@@ -130,7 +130,13 @@ function dependenciesFirst(group: Item[], byId: Map<string, Item>, milestones: M
  * afterwards, or to null for a file it removes. Only problems the roadmap
  * doesn't already have count, so a command never has to fix what it didn't
  * break. */
-function refuseIfBreaking(rm: Roadmap, changes: Map<string, Item | null>, doing: string): void {
+function refuseIfBreaking(
+  rm: Roadmap,
+  changes: Map<string, Item | null>,
+  command: string,
+  id: string | null,
+  doing: string,
+): void {
   const [items, archived] = load(rm);
   const before = [...items, ...archived];
   const after = [
@@ -150,13 +156,47 @@ function refuseIfBreaking(rm: Roadmap, changes: Map<string, Item | null>, doing:
   };
   const known = new Set(problems(before).map((p) => p.key));
   const fresh = problems(after).filter((p) => !known.has(p.key));
-  if (fresh.length) {
-    throw new UsageError(`${doing} would break the roadmap:\n${fresh.map((p) => `  ${p}`).join("\n")}`);
-  }
+  if (fresh.length) throw new RefusalError(rm, command, id, doing, fresh);
 }
 
 function parsed(texts: Map<string, string>): Map<string, Item | null> {
   return new Map([...texts].map(([path, text]) => [path, parse(path, false, text)]));
+}
+
+/** The end of a write command: its sentences on stdout, or, with --json, one
+ * document saying what changed. `written` and `removed` are paths as the
+ * command used them; the document gives them relative to the roadmap. A dry
+ * run says so after the sentences, and the document by `dry_run`. */
+function finish(
+  rm: Roadmap,
+  args: Args,
+  command: string,
+  id: string | null,
+  lines: string[],
+  changes: Change[],
+  written: string[],
+  removed: string[] = [],
+): number {
+  if (args.json) {
+    emit(args.ctx, {
+      command,
+      id,
+      dry_run: Boolean(args.dry_run),
+      lines,
+      changes,
+      written: [...new Set(written.map((p) => dirPath(rm, p)))],
+      removed: removed.map((p) => dirPath(rm, p)),
+    });
+    return 0;
+  }
+  for (const line of lines) out(line);
+  if (args.dry_run) out("Dry run: nothing was written.");
+  return 0;
+}
+
+/** Where an open item sits, for a write result. */
+function place(item: Item): { bucket: string; rank: number } {
+  return { bucket: item.bucket, rank: item.rank };
 }
 
 export function report(problems: Problem[]): number {
@@ -169,6 +209,17 @@ export function report(problems: Problem[]): number {
 }
 
 export function cmdCheck(rm: Roadmap, args: Args): number {
+  if (args.json) {
+    const problems = check(rm, args.base ?? null);
+    const [open, archived] = load(rm);
+    const counts = { open: open.length, archived: archived.length };
+    const docs = problems.map((p) => problemDoc(rm, p));
+    if (problems.length) {
+      throw new JsonFailure("check", `${problems.length} roadmap problem(s)`, 1, { ...counts, problems: docs });
+    }
+    emit(args.ctx, { ...counts, problems: docs });
+    return 0;
+  }
   const code = report(check(rm, args.base ?? null));
   if (code) return code;
   const [items, archived] = load(rm);
@@ -243,7 +294,7 @@ export function cmdIndex(rm: Roadmap, args: Args): number {
   let [items, archived, problems] = load(rm);
   if (args.renumber && !problems.length) {
     const texts = renumbered(rm, items, archived);
-    refuseIfBreaking(rm, parsed(texts), "renumbering");
+    refuseIfBreaking(rm, parsed(texts), "index", null, "renumbering");
     for (const [path, text] of texts) writeFileSync(path, text);
     if (texts.size) out(`Renumbered ${[...texts.keys()].map(stem).join(", ")}.`);
     [items, archived, problems] = load(rm);
@@ -298,14 +349,25 @@ export function cmdNew(rm: Roadmap, args: Args): number {
 
   const path = join(rm.itemsDir, `${args.id}.md`);
   const text = itemText(meta, refs, args.body || PLACEHOLDER);
-  refuseIfBreaking(rm, parsed(new Map([[path, text]])), `filing ${args.id}`);
+  refuseIfBreaking(rm, parsed(new Map([[path, text]])), "new", args.id, `filing ${args.id}`);
 
-  mkdirSync(rm.itemsDir, { recursive: true });
-  writeFileSync(path, text);
-  writeGenerated(rm);
-  out(`Created ${path} in ${repr(args.bucket)} at rank ${meta.rank}.`);
-  if (!args.body) out("Its body is a placeholder; `check` fails until the prose is written.");
-  return 0;
+  const written = [path];
+  if (!args.dry_run) {
+    mkdirSync(rm.itemsDir, { recursive: true });
+    writeFileSync(path, text);
+    written.push(...writeGenerated(rm));
+  }
+  const lines = [`Created ${path} in ${repr(args.bucket)} at rank ${meta.rank}.`];
+  if (!args.body) lines.push("Its body is a placeholder; `check` fails until the prose is written.");
+  const created: Change = {
+    id: args.id,
+    change: "created",
+    path: dirPath(rm, path),
+    before: null,
+    after: { bucket: args.bucket, rank: meta.rank as number },
+    placeholder: !args.body,
+  };
+  return finish(rm, args, "new", args.id, lines, [created], written);
 }
 
 /** Hard rule 4's split: an item that turned out to be two pieces of work
@@ -327,15 +389,37 @@ export function cmdSplit(rm: Roadmap, args: Args): number {
   const below = items.filter((i) => i.bucket === item.bucket && i.rank > item.rank);
   const texts = new Map([[path, itemText(meta, refs, args.body || PLACEHOLDER)]]);
   for (const i of below) texts.set(i.path, editFrontmatter(i.path, { assign: { rank: i.rank + 1 } }));
-  refuseIfBreaking(rm, parsed(texts), `splitting ${args.new_id} from ${args.id}`);
+  refuseIfBreaking(rm, parsed(texts), "split", args.new_id, `splitting ${args.new_id} from ${args.id}`);
 
-  for (const [p, text] of texts) writeFileSync(p, text);
-  writeGenerated(rm);
-  out(`Split ${args.new_id} from ${args.id}: rank ${meta.rank} in ${repr(item.bucket)}.`);
-  if (below.length) out(`Shifted ${below.map((i) => i.id).join(", ")} down a rank, below it.`);
-  out(`Narrow ${item.path}'s prose to the part it keeps.`);
-  if (!args.body) out(`${path}'s body is a placeholder; \`check\` fails until the prose is written.`);
-  return 0;
+  const written = [...texts.keys()];
+  if (!args.dry_run) {
+    for (const [p, text] of texts) writeFileSync(p, text);
+    written.push(...writeGenerated(rm));
+  }
+  const lines = [`Split ${args.new_id} from ${args.id}: rank ${meta.rank} in ${repr(item.bucket)}.`];
+  if (below.length) lines.push(`Shifted ${below.map((i) => i.id).join(", ")} down a rank, below it.`);
+  lines.push(`Narrow ${item.path}'s prose to the part it keeps.`);
+  if (!args.body) lines.push(`${path}'s body is a placeholder; \`check\` fails until the prose is written.`);
+  const changes: Change[] = [
+    {
+      id: args.new_id,
+      change: "created",
+      path: dirPath(rm, path),
+      before: null,
+      after: { bucket: item.bucket, rank: meta.rank as number },
+      placeholder: !args.body,
+    },
+    ...below.map(
+      (i): Change => ({
+        id: i.id,
+        change: "shifted",
+        path: dirPath(rm, i.path),
+        before: place(i),
+        after: { bucket: i.bucket, rank: i.rank + 1 },
+      }),
+    ),
+  ];
+  return finish(rm, args, "split", args.new_id, lines, changes, written);
 }
 
 /** The open items in queue order, for an agent or a script that wants the
@@ -344,7 +428,14 @@ export function cmdList(rm: Roadmap, args: Args): number {
   const [items, , problems] = load(rm);
   if (args.json && problems.length) {
     throw new JsonFailure("frontmatter", `${problems.length} file(s) won't parse`, 1, {
-      problems: problems.map((p) => ({ path: p.path, rule: p.rule, message: p.message, line: p.line })),
+      problems: problems.map((p) => ({
+        path: p.path,
+        id: (problemDoc(rm, p) as { id: string | null }).id,
+        rule: p.rule,
+        message: p.message,
+        line: p.line,
+        ids: p.ids,
+      })),
     });
   }
   const code = report(problems);
@@ -438,21 +529,43 @@ export function cmdMove(rm: Roadmap, args: Args): number {
   const remove = staying || !("blocked_on" in item.meta) ? new Set<string>() : new Set(["blocked_on"]);
   const texts = new Map([[item.path, editFrontmatter(item.path, { remove, assign })]]);
   for (const [i, d] of shifts) texts.set(i.path, editFrontmatter(i.path, { assign: { rank: i.rank + d } }));
-  refuseIfBreaking(rm, parsed(texts), `moving ${args.id}`);
+  refuseIfBreaking(rm, parsed(texts), "move", args.id, `moving ${args.id}`);
 
-  for (const [path, text] of texts) writeFileSync(path, text);
-  writeGenerated(rm);
-  out(
+  const written = [...texts.keys()];
+  if (!args.dry_run) {
+    for (const [path, text] of texts) writeFileSync(path, text);
+    written.push(...writeGenerated(rm));
+  }
+  const lines = [
     staying
       ? `Moved ${item.path} to rank ${rank} in ${repr(bucket)}.`
       : `Moved ${item.path} to ${repr(bucket)} at rank ${rank}.`,
-  );
+  ];
   const down = shifts.filter(([, d]) => d > 0).map(([i]) => i.id);
-  if (down.length) out(`Shifted ${down.join(", ")} down a rank, below it.`);
+  if (down.length) lines.push(`Shifted ${down.join(", ")} down a rank, below it.`);
   const up = shifts.filter(([, d]) => d < 0).map(([i]) => i.id);
-  if (up.length) out(`Shifted ${up.join(", ")} up a rank, above it.`);
-  if (remove.size) out("It was blocked on a decision; record in its prose what was decided.");
-  return 0;
+  if (up.length) lines.push(`Shifted ${up.join(", ")} up a rank, above it.`);
+  if (remove.size) lines.push("It was blocked on a decision; record in its prose what was decided.");
+  const changes: Change[] = [
+    {
+      id: item.id,
+      change: "moved",
+      path: dirPath(rm, item.path),
+      before: place(item),
+      after: { bucket, rank },
+      unblocked: remove.size > 0,
+    },
+    ...shifts.map(
+      ([i, d]): Change => ({
+        id: i.id,
+        change: "shifted",
+        path: dirPath(rm, i.path),
+        before: place(i),
+        after: { bucket: i.bucket, rank: i.rank + d },
+      }),
+    ),
+  ];
+  return finish(rm, args, "move", item.id, lines, changes, written);
 }
 
 export function cmdClose(rm: Roadmap, args: Args): number {
@@ -472,6 +585,8 @@ export function cmdClose(rm: Roadmap, args: Args): number {
       [item.path, null],
       [target, closed],
     ]),
+    "close",
+    args.id,
     `closing ${args.id} as ${args.outcome}`,
   );
 
@@ -483,29 +598,45 @@ export function cmdClose(rm: Roadmap, args: Args): number {
     others.map((p) => [p, retargetLinks(original.get(p) as string, parent(p), parent(p), moves)]),
   );
 
-  mkdirSync(rm.archiveDir, { recursive: true });
-  writeFileSync(target, text);
-  unlinkSync(item.path);
-  for (const [path, updated] of rewritten) {
-    if (updated !== original.get(path)) writeFileSync(path, updated);
+  const relinked = [...rewritten].filter(([path, updated]) => updated !== original.get(path)).map(([path]) => path);
+  const written = [target, ...relinked];
+  if (!args.dry_run) {
+    mkdirSync(rm.archiveDir, { recursive: true });
+    writeFileSync(target, text);
+    unlinkSync(item.path);
+    for (const path of relinked) writeFileSync(path, rewritten.get(path) as string);
+    written.push(...writeGenerated(rm));
   }
-  writeGenerated(rm);
-  for (const path of rewritten.keys()) {
+  const lines: string[] = [];
+  for (const path of relinked) {
     // Report only edits to hand-written text. Regenerating the README's index
     // moves the index's own links anyway.
     let before = original.get(path) as string;
-    let after = readText(path);
+    let after = rewritten.get(path) as string;
     if (path === rm.readme) {
       before = splice(before, INDEX_BEGIN, INDEX_END, "", path);
       after = splice(after, INDEX_BEGIN, INDEX_END, "", path);
     }
-    if (before !== after) out(`Updated links in ${path}.`);
+    if (before !== after) lines.push(`Updated links in ${path}.`);
   }
-  out(`Closed ${args.id} as ${args.outcome}: ${target}.`);
+  lines.push(`Closed ${args.id} as ${args.outcome}: ${target}.`);
   if (args.outcome === "shipped" && !args.shipped_as) {
-    out("No --as given, so done.md doesn't say what it shipped as. The archive is append-only, so pass it next time.");
+    const note =
+      "No --as given, so done.md doesn't say what it shipped as. The archive is append-only, so pass it next time.";
+    lines.push(note);
+    if (args.json) args.ctx.warnings.push(note);
   }
-  return 0;
+  const closedChange: Change = {
+    id: item.id,
+    change: "closed",
+    path: dirPath(rm, target),
+    before: place(item),
+    after: null,
+    outcome: args.outcome,
+    shipped_as: args.shipped_as ?? null,
+    date: assign.closed,
+  };
+  return finish(rm, args, "close", item.id, lines, [closedChange], written, [item.path]);
 }
 
 export function cmdDecide(rm: Roadmap, args: Args): number {
@@ -514,10 +645,20 @@ export function cmdDecide(rm: Roadmap, args: Args): number {
   if (!body) throw new UsageError("--body must say why: the reasoning is what the log is for");
   const path = rm.decisions;
   const text = exists(path) ? readText(path) : DECISIONS_INTRO;
-  mkdirSync(rm.dir, { recursive: true });
-  writeFileSync(path, `${text.trimEnd()}\n\n## ${today(args)}: ${title}\n\n${body}\n`);
-  out(`Recorded a decision in ${path}.`);
-  return 0;
+  if (!args.dry_run) {
+    mkdirSync(rm.dir, { recursive: true });
+    writeFileSync(path, `${text.trimEnd()}\n\n## ${today(args)}: ${title}\n\n${body}\n`);
+  }
+  const decided: Change = {
+    id: null,
+    change: "decided",
+    path: dirPath(rm, path),
+    before: null,
+    after: null,
+    date: today(args),
+    title,
+  };
+  return finish(rm, args, "decide", null, [`Recorded a decision in ${path}.`], [decided], [path]);
 }
 
 /** A git merge driver for README.md and done.md. Git merges the hand-written
