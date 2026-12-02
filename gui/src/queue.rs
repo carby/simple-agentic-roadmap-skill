@@ -775,6 +775,8 @@ pub enum Tone {
     Milestone,
     Blocked,
     Muted,
+    /// check's problems on the item.
+    Problem,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

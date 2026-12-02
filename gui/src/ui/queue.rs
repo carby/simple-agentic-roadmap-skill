@@ -310,6 +310,7 @@ pub(super) fn tone_colour(tone: Tone) -> Color32 {
         Tone::Milestone => palette::MILESTONE_TEXT,
         Tone::Blocked => palette::BLOCKED_TEXT,
         Tone::Muted => palette::MUTED,
+        Tone::Problem => palette::LATE,
     }
 }
 
@@ -700,7 +701,22 @@ pub fn strip(ui: &mut egui::Ui, state: &State, q: &Queue) {
         );
         return;
     };
-    let s = queue::strip(item, snapshot, state.today);
+    let mut s = queue::strip(item, snapshot, state.today);
+    // Whatever the row's problem tag says on hover, the strip says too.
+    let problems: Vec<String> = state
+        .check_problems()
+        .iter()
+        .filter(|p| p.path.as_deref() == Some(item.path.as_str()))
+        .map(crate::check::line)
+        .collect();
+    if !problems.is_empty() {
+        let mut runs = vec![(problems.join(" · "), Tone::Problem)];
+        if !s.reason.is_empty() {
+            runs.push((" · ".into(), Tone::Muted));
+        }
+        runs.append(&mut s.reason);
+        s.reason = runs;
+    }
 
     // Line 1: glyph, id, title, every chip, place.
     gutter::node_glyph(&p, pos2(left + 5.0, y1), s.glyph);
