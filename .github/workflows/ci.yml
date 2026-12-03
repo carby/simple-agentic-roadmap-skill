@@ -3,6 +3,9 @@ name: CI
 on:
   push:
   pull_request:
+  # By hand, from any branch: the whole gate, plus the GUI's binaries, so a
+  # change can be tried on a platform nobody here builds for.
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -110,10 +113,11 @@ jobs:
 
   # Delivery: once the gate is green on master, the GUI's release build for
   # each platform, kept as a workflow artifact so it can be tried without
-  # Rust. Branches and pull requests get no binaries.
+  # Rust. Branches and pull requests get binaries only from a run started
+  # by hand (`gh workflow run ci.yml --ref <branch>`).
   gui-delivery:
     needs: [gui, gui-platforms]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/master') || github.event_name == 'workflow_dispatch'
     strategy:
       fail-fast: false
       matrix:
