@@ -45,14 +45,15 @@ function closeOneOnEachBranch(root: string) {
   return attempt(root, "merge", "-q", "a");
 }
 
-test("without the driver, two closes conflict in the generated blocks", () => {
+test("without the driver, two closes conflict in done.md's generated block", () => {
   const root = repo();
   const result = closeOneOnEachBranch(root);
 
   // git translates its messages, so ask it which files are left unmerged.
+  // README.md's index merges here only because the two closed items' lines
+  // are far apart; closes of neighbouring items clash there too.
   assert.notEqual(result.status, 0);
   assert.deepEqual(git(root, "diff", "--name-only", "--diff-filter=U").split("\n").filter(Boolean), [
-    "roadmap/README.md",
     "roadmap/done.md",
   ]);
 });

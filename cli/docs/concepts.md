@@ -17,12 +17,10 @@ What the roadmap is, and what it isn't.
 
   You decide the bucket. The agent suggests one, and it usually suggests what
   you'd pick.
-- **A picture of it:** `roadmap/README.md` lists the open items. Once items
-  depend on each other or on milestones, a generated Mermaid diagram above the
-  list shows it, and GitHub draws it in place: one box per bucket, with an
-  arrow from each item to the items that depend on it. Each item's box starts
-  with its rank. A thick border means nothing holds the item up, and a dashed
-  one means it is in Later.
+- **A list of it:** `roadmap/README.md` lists the open items, bucket by
+  bucket in rank order, with what each depends on and is due for. It is plain
+  text, so agents read and grep it and GitHub shows it as it is. To see the
+  dependency chain up and down, open the roadmap in the GUI.
 - **You are the product owner:** the agent never adds, moves or closes items
   on its own. When it spots something worth tracking, it pitches the item to
   you and files it only if you agree.

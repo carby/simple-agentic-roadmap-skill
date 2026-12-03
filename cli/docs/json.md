@@ -142,7 +142,7 @@ Each open item also has:
 
 - `state`: `ready`, `waiting`, `later`, or null for an invalid bucket. An
   item is ready when it isn't in Later and waits on no open item and no
-  unreached milestone. The index's chart marks the same items as ready.
+  unreached milestone.
 - `waits_on`: what holds a waiting item. `items` are its open dependencies,
   and `milestones` are the milestones it depends on that nobody has marked
   reached.

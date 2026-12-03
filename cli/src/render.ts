@@ -1,5 +1,5 @@
-/** The generated blocks: README.md's index of the open items, with its
- * Mermaid chart, and done.md's index of the archive. */
+/** The generated blocks: README.md's index of the open items, and done.md's
+ * index of the archive. */
 
 import { writeFileSync } from "node:fs";
 import {
@@ -19,8 +19,8 @@ import {
   UsageError,
 } from "./model.ts";
 import { exists, name } from "./pathlib.ts";
-import { cmp, len, readText, str, truthy } from "./py.ts";
-import { byIdOf, dependsOn, dueIds, dueFor as dueOf, isBucket, pending, waitsOf } from "./rules.ts";
+import { cmp, readText, str, truthy } from "./py.ts";
+import { byIdOf, dependsOn, dueIds } from "./rules.ts";
 
 /** The README's index block, between its markers. There is one line per item, and
  * every one is read back out of the item files. `archived` is only consulted
@@ -33,9 +33,6 @@ export function renderIndex(
 ): string {
   const byId = byIdOf([...items, ...archived]);
   const lines = [INDEX_BEGIN, ""];
-  const graph = renderGraph(items, milestones);
-  if (graph.length) lines.push(...graph, "");
-  else if (items.length) lines.push("*No open item depends on another or on a milestone, so there is no chart.*", "");
   for (const bucket of BUCKETS) {
     const inBucket = items.filter((i) => i.bucket === bucket);
     lines.push(`### ${BUCKET_TITLES[bucket]} (${inBucket.length})`, "");
@@ -53,88 +50,6 @@ export function renderIndex(
   }
   lines.push(INDEX_END);
   return lines.join("\n");
-}
-
-/** A Mermaid flowchart of the open items, which GitHub renders in place:
- * one box per bucket, holding its items in rank order, and an arrow from each
- * dependency to the item that waits on it. A closed dependency is already
- * satisfied, so it draws no arrow. A milestone an open item names is a
- * hexagon outside the buckets, with arrows from the items due for it and to
- * the items that wait on it. Each label starts with the item's rank, and a
- * long title is shortened; the list below has it in full. An item nothing
- * holds up gets a thick border: it is not in Later and waits on no open item
- * and no milestone. A milestone counts as waiting even once its date has
- * passed, because telling would take today's date, which `check` never
- * reads, until a person marks it `reached`. Then, like a closed dependency,
- * it draws no arrow, and no hexagon unless an open item is due for it.
- * Later items get a dashed border. Nothing sets a colour, so the chart reads
- * in light and dark themes. A chart with no arrows would only
- * repeat the list as boxes, so it is left out. */
-export function renderGraph(items: Item[], milestones: Map<string, Milestone> = new Map()): string[] {
-  const queued = items.filter((i) => isBucket(i.bucket));
-  const ids = new Set(queued.map((i) => i.id));
-  const arrows = queued.flatMap((i) =>
-    dependsOn(i)
-      .filter((d) => ids.has(d) && d !== i.id)
-      .map((d) => `  ${node(d)} --> ${node(i.id)}`),
-  );
-  const dueFor = queued.flatMap((i) => dueOf(i, milestones).map((m): [Item, Milestone] => [i, m]));
-  const byId = byIdOf(items);
-  const waits = queued.flatMap((i) => pending(i, byId, milestones).map((m): [Item, Milestone] => [i, m]));
-  if (!(arrows.length || dueFor.length || waits.length)) return [];
-  const lines = ["```mermaid", "flowchart LR"];
-  const buckets = BUCKETS.filter((b) => queued.some((i) => i.bucket === b));
-  for (const bucket of buckets) {
-    lines.push(`  subgraph b_${bucket} ["${BUCKET_TITLES[bucket]}"]`);
-    for (const i of queued.filter((i) => i.bucket === bucket)) {
-      lines.push(`    ${node(i.id)}["${i.rank} · ${label(short(i.title))}"]`);
-    }
-    lines.push("  end");
-  }
-  if (buckets.length > 1) lines.push(`  ${buckets.map((b) => `b_${b}`).join(" ~~~ ")}`); // invisible links keep the buckets in order
-  lines.push(...arrows);
-  const named = new Map([...dueFor, ...waits].map(([, m]) => [m.id, m]));
-  for (const m of [...named.values()].sort((a, b) => cmp([a.date.ordinal, a.id], [b.date.ordinal, b.id]))) {
-    lines.push(`  ${node(m.id, "m_")}{{"${label(String(m))}"}}`);
-  }
-  lines.push(...dueFor.map(([i, m]) => `  ${node(i.id)} --> ${node(m.id, "m_")}`));
-  lines.push(...waits.map(([i, m]) => `  ${node(m.id, "m_")} --> ${node(i.id)}`));
-  const ready = queued.filter((i) => waitsOf(i, byId, milestones).state === "ready").map((i) => node(i.id));
-  if (ready.length) lines.push("  classDef ready stroke-width: 3px", `  class ${ready.join(",")} ready`);
-  const later = queued.filter((i) => i.bucket === "later").map((i) => node(i.id));
-  if (later.length) lines.push("  classDef later stroke-dasharray: 5 5", `  class ${later.join(",")} later`);
-  lines.push("```");
-  return lines;
-}
-
-/** A Mermaid node id: `i_` for an item, `m_` for a milestone. The prefix
- * keeps a slug like `end` from being read as a keyword, and the two apart. */
-function node(slug: string, prefix = "i_"): string {
-  return prefix + slug.replaceAll("-", "_");
-}
-
-/** A title cut to fit a chart box, at a word break where there is one. */
-export function short(title: string, limit = 40): string {
-  if (len(title) <= limit) return title;
-  const cut = Array.from(title)
-    .slice(0, limit - 1)
-    .join("");
-  const word = cut.includes(" ") ? cut.slice(0, cut.lastIndexOf(" ")) : cut;
-  return `${word.replace(/[ ,;:-]+$/, "")}…`;
-}
-
-/** A title as a quoted Mermaid label. `#` starts an entity code there, so it goes first. */
-function label(title: string): string {
-  for (const [char, code] of [
-    ["#", "#35;"],
-    ['"', "#quot;"],
-    ["<", "#lt;"],
-    [">", "#gt;"],
-    ["`", "#96;"],
-  ] as const) {
-    title = title.replaceAll(char, code);
-  }
-  return title;
 }
 
 function note(item: Item, byId: Map<string, Item>, milestones: Map<string, Milestone>): string {

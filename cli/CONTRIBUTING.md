@@ -52,7 +52,7 @@ locale.
 | File | Covers |
 |---|---|
 | `test/rules.test.ts` | one failing case per rule tag, plus what the rules deliberately allow. "every rule has a failing case" fails if a tag in `RULES` has no case. |
-| `test/render.test.ts` | the generated index and done.md: order, grouping, splicing, the chart, and the golden fixture rendered in-process |
+| `test/render.test.ts` | the generated index and done.md: order, grouping, splicing, and the golden fixture rendered in-process |
 | `test/cli.test.ts` | the CLI as a subprocess: exit codes, stderr, `--dir`, usage errors, `new`, `move`, `close`, `decide`, `index --renumber` |
 | `test/list-split.test.ts` | `list` and `split` |
 | `test/workflow.test.ts` | `init → new → move → close` in a fresh repo, with `check` required to pass after every step, and link rewriting |
