@@ -237,9 +237,9 @@ pub enum Msg {
         up: i32,
         down: i32,
     },
-    /// Show the closed upstream items, or fold them: the same history
-    /// step as a change of levels.
-    ToggleDone,
+    /// Show a column's closed upstream items, or fold them: the same
+    /// history step as a change of levels.
+    ToggleDone(i32),
     /// An end card: every level on that side.
     ShowAll {
         up: bool,
@@ -700,13 +700,13 @@ impl State {
                 vec![]
             }
             Msg::Levels { up, down } => {
-                let (deep_up, deep_down) = self.depths();
+                let (deep_up, deep_down) = self.depths(&self.graph.done_open);
                 let add = |n: usize, deep: usize, d: i32| {
                     let n = if n == graph::ALL { deep } else { n };
                     n.saturating_add_signed(d as isize).max(1)
                 };
                 let (u, d) = (add(self.graph.up, deep_up, up), add(self.graph.down, deep_down, down));
-                self.set_graph(u, d, self.graph.done_unfolded);
+                self.set_graph(u, d, self.graph.done_open.clone());
                 vec![]
             }
             Msg::ShowAll { up } => {
@@ -715,12 +715,16 @@ impl State {
                 } else {
                     (self.graph.up, graph::ALL)
                 };
-                self.set_graph(u, d, self.graph.done_unfolded);
+                self.set_graph(u, d, self.graph.done_open.clone());
                 vec![]
             }
-            Msg::ToggleDone => {
+            Msg::ToggleDone(column) => {
                 let (u, d) = (self.graph.up, self.graph.down);
-                self.set_graph(u, d, !self.graph.done_unfolded);
+                let mut open = self.graph.done_open.clone();
+                if !open.remove(&column) {
+                    open.insert(column);
+                }
+                self.set_graph(u, d, open);
                 vec![]
             }
             Msg::ShowColumn(column) => {
@@ -875,34 +879,43 @@ impl State {
 
     /// How many levels the page's centre has up and down, all the way
     /// out; at least 1.
-    fn depths(&self) -> (usize, usize) {
+    fn depths(&self, done_open: &BTreeSet<i32>) -> (usize, usize) {
         let node = match &self.view {
             View::Item(id) => Node::Item(id.clone()),
             View::Milestone(m) => Node::Milestone(m.clone()),
             _ => return (1, 1),
         };
         match &self.snapshot {
-            Some(s) => (graph::depth(s, &node, true), graph::depth(s, &node, false)),
+            Some(s) => {
+                let opts = Opts {
+                    done_open: done_open.clone(),
+                    ..self.graph.clone()
+                };
+                (
+                    graph::depth(s, &node, true, &opts),
+                    graph::depth(s, &node, false, &opts),
+                )
+            }
             None => (1, 1),
         }
     }
 
-    /// Show `up` and `down` levels, with the closed items `unfolded` or
-    /// not. Past the default, that is one history step: the first change
+    /// Show `up` and `down` levels, with the closed items of the columns
+    /// in `done_open` shown. Past the default, that is one history step: the first change
     /// pushes an expanded copy of the page, later ones change it in place,
     /// and one back to the default returns to the entry before it. A depth
     /// that reaches the end is kept as `ALL`.
-    fn set_graph(&mut self, up: usize, down: usize, unfolded: bool) {
+    fn set_graph(&mut self, up: usize, down: usize, done_open: BTreeSet<i32>) {
         if !matches!(self.view, View::Item(_) | View::Milestone(_)) {
             return;
         }
-        let (deep_up, deep_down) = self.depths();
+        let (deep_up, deep_down) = self.depths(&done_open);
         let norm = |n: usize, deep: usize| if n >= deep { graph::ALL } else { n.max(1) };
-        let new = (norm(up, deep_up), norm(down, deep_down), unfolded);
+        let new = (norm(up, deep_up), norm(down, deep_down), done_open);
         let now = (
             norm(self.graph.up, deep_up),
             norm(self.graph.down, deep_down),
-            self.graph.done_unfolded,
+            self.graph.done_open.clone(),
         );
         if new == now {
             return;
@@ -910,7 +923,13 @@ impl State {
         let at = self.at;
         if self.history[at].expanded {
             let base = &self.history[at - 1].graph;
-            if new == (norm(base.up, deep_up), norm(base.down, deep_down), base.done_unfolded) {
+            if new
+                == (
+                    norm(base.up, deep_up),
+                    norm(base.down, deep_down),
+                    base.done_open.clone(),
+                )
+            {
                 // Back at the default: this step goes, with what came after.
                 self.history.truncate(at);
                 self.at = at - 1;
@@ -939,7 +958,7 @@ impl State {
         if new.1 != now.1 {
             self.graph.down = new.1;
         }
-        self.graph.done_unfolded = unfolded;
+        self.graph.done_open = new.2;
         self.save();
     }
 
@@ -1695,23 +1714,27 @@ mod tests {
         state.update(Msg::ShowColumn(-1));
         state.update(Msg::ShowAll { up: true });
         assert!(state.graph.full.is_empty());
-        state.update(Msg::ToggleDone);
+        state.update(Msg::ToggleDone(-1));
         assert_eq!(state.history.len(), 3, "unfolding stays in the same step");
-        assert!(state.graph.done_unfolded && state.graph.up == graph::ALL);
+        assert!(state.graph.done_open.contains(&-1) && state.graph.up == graph::ALL);
     }
 
     #[test]
     fn showing_the_closed_items_is_a_step_that_back_folds() {
         let mut state = chain();
-        state.update(Msg::ToggleDone);
+        state.update(Msg::ToggleDone(-1));
         assert_eq!((state.history.len(), state.at), (3, 2));
-        assert!(state.graph.done_unfolded && state.history[2].expanded);
-        assert!(!state.history[1].graph.done_unfolded, "the default stays folded");
+        assert!(state.history[2].expanded);
+        state.update(Msg::ToggleDone(-2));
+        assert_eq!(state.history.len(), 3, "a second fold joins the step");
+        assert_eq!(state.graph.done_open, BTreeSet::from([-1, -2]));
+        assert!(state.history[1].graph.done_open.is_empty(), "the default stays folded");
         state.update(Msg::Back);
-        assert!(!state.graph.done_unfolded, "Back folds them");
+        assert!(state.graph.done_open.is_empty(), "one Back folds them all");
         state.update(Msg::Forward);
-        assert!(state.graph.done_unfolded);
-        state.update(Msg::ToggleDone);
+        assert_eq!(state.graph.done_open.len(), 2);
+        state.update(Msg::ToggleDone(-2));
+        state.update(Msg::ToggleDone(-1));
         assert_eq!(
             (state.history.len(), state.at),
             (2, 1),
