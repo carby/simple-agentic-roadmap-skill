@@ -16,8 +16,9 @@ append-only. See [`README.md`](README.md).
 - **GUI editing: change the roadmap from the GUI** — 2027-02-28: 5 shipped
 - **GUI preview: the read-only view** — 2026-12-31: 7 shipped
 
-### 2026-12 (9)
+### 2026-12 (10)
 
+- **shipped** [CI runs only the jobs a change touches, and once per push](archive/ci-build-avoidance.md) — closed 2026-12-03 as `#58` — as planned
 - **shipped** [Drop the Mermaid chart from the index](archive/drop-mermaid.md) — closed 2026-12-03 as `#57` — as planned
 - **shipped** [Rethink how the item page's graph expands and reaches further levels](archive/gui-graph-expand.md) — closed 2026-12-03 as `#54` — for GUI polish (2027-03-31) — changed from the plan
 - **shipped** [Name a CLI too old for the GUI, and the copy that ran](archive/gui-old-cli.md) — closed 2026-12-03 as `#56` — for GUI editing: change the roadmap from the GUI (2027-02-28) — as planned
