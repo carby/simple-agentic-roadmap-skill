@@ -1,11 +1,13 @@
 +++
 id = "drop-mermaid"
 title = "Drop the Mermaid chart from the index"
-bucket = "now"
-rank = 8
 filed = 2026-11-12
 depends_on = ["gui-read-interface", "gui-preview"]
 updated = 2026-12-02
+closed = 2026-12-03
+outcome = "shipped"
+shipped_as = "#57"
+reason = "as-planned"
 
 [refs]
 files = ["cli/src/render.ts"]
@@ -26,3 +28,5 @@ The GUI ships from another repo, which `depends_on` can't name, so the gate hold
 **2026-11-23:** the GUI is now built in this repo, in gui/, with one roadmap for both (see [decisions.md](../decisions.md), 2026-11-23). The gate no longer says "from its own repo". Once [gui-breakdown](../archive/gui-breakdown.md) files the GUI's read-only view as an item, the gate becomes a `depends_on` on it.
 
 **2026-11-25:** [gui-breakdown](../archive/gui-breakdown.md) filed the GUI's read-only view as the items due for the gui-preview milestone, so the gate is replaced by `depends_on` gui-preview: the chart goes once the read-only GUI has shipped.
+
+**2026-12-03: shipped in #57, as planned.** The index is plain text only, opening at Now. renderGraph and its helpers are gone, with the tests and docs that described the chart, and the CHANGELOG's upgrade note says update regenerates every README once. Without the chart, closes of distant items no longer clash in README.md's index, only in done.md.
