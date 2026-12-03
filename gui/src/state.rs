@@ -244,7 +244,8 @@ pub enum Msg {
     ShowAll {
         up: bool,
     },
-    /// Show every card in a column, past the cap, or fold it again.
+    /// "+n more": every card in a column, past the cap, in the same history
+    /// step as a change of levels.
     ShowColumn(i32),
     /// G: collapse the graph to one line, or expand it.
     CollapseGraph,
@@ -706,7 +707,7 @@ impl State {
                     n.saturating_add_signed(d as isize).max(1)
                 };
                 let (u, d) = (add(self.graph.up, deep_up, up), add(self.graph.down, deep_down, down));
-                self.set_graph(u, d, self.graph.done_open.clone());
+                self.set_graph(u, d, self.graph.done_open.clone(), BTreeSet::new());
                 vec![]
             }
             Msg::ShowAll { up } => {
@@ -715,7 +716,7 @@ impl State {
                 } else {
                     (self.graph.up, graph::ALL)
                 };
-                self.set_graph(u, d, self.graph.done_open.clone());
+                self.set_graph(u, d, self.graph.done_open.clone(), BTreeSet::new());
                 vec![]
             }
             Msg::ToggleDone(column) => {
@@ -724,13 +725,15 @@ impl State {
                 if !open.remove(&column) {
                     open.insert(column);
                 }
-                self.set_graph(u, d, open);
+                let full = self.graph.full.clone();
+                self.set_graph(u, d, open, full);
                 vec![]
             }
             Msg::ShowColumn(column) => {
-                if !self.graph.full.remove(&column) {
-                    self.graph.full.insert(column);
-                }
+                let (u, d) = (self.graph.up, self.graph.down);
+                let mut full = self.graph.full.clone();
+                full.insert(column);
+                self.set_graph(u, d, self.graph.done_open.clone(), full);
                 vec![]
             }
             Msg::CollapseGraph => {
@@ -905,17 +908,18 @@ impl State {
     /// pushes an expanded copy of the page, later ones change it in place,
     /// and one back to the default returns to the entry before it. A depth
     /// that reaches the end is kept as `ALL`.
-    fn set_graph(&mut self, up: usize, down: usize, done_open: BTreeSet<i32>) {
+    fn set_graph(&mut self, up: usize, down: usize, done_open: BTreeSet<i32>, full: BTreeSet<i32>) {
         if !matches!(self.view, View::Item(_) | View::Milestone(_)) {
             return;
         }
         let (deep_up, deep_down) = self.depths(&done_open);
         let norm = |n: usize, deep: usize| if n >= deep { graph::ALL } else { n.max(1) };
-        let new = (norm(up, deep_up), norm(down, deep_down), done_open);
+        let new = (norm(up, deep_up), norm(down, deep_down), done_open, full);
         let now = (
             norm(self.graph.up, deep_up),
             norm(self.graph.down, deep_down),
             self.graph.done_open.clone(),
+            self.graph.full.clone(),
         );
         if new == now {
             return;
@@ -928,14 +932,13 @@ impl State {
                     norm(base.up, deep_up),
                     norm(base.down, deep_down),
                     base.done_open.clone(),
+                    base.full.clone(),
                 )
             {
                 // Back at the default: this step goes, with what came after.
                 self.history.truncate(at);
                 self.at = at - 1;
-                let mut entry = self.history[at - 1].clone();
-                entry.graph.full.clear();
-                self.history[at - 1] = entry.clone();
+                let entry = self.history[at - 1].clone();
                 self.show(entry);
                 return;
             }
@@ -949,8 +952,6 @@ impl State {
             self.history.push(entry);
             self.at = at + 1;
         }
-        // What "+n more" opened belonged to the old columns.
-        self.graph.full.clear();
         // A side that didn't change keeps its value as it was.
         if new.0 != now.0 {
             self.graph.up = new.0;
@@ -959,6 +960,7 @@ impl State {
             self.graph.down = new.1;
         }
         self.graph.done_open = new.2;
+        self.graph.full = new.3;
         self.save();
     }
 
@@ -1512,15 +1514,9 @@ mod tests {
         assert_eq!(state.graph().unwrap().cards[0].key, "i:b");
         assert_eq!(state.page().unwrap().id, "b");
 
-        state.update(Msg::ShowColumn(-1));
         visit(&mut state, "c");
-        assert!(state.graph.full.is_empty(), "a new page starts at the default");
         state.update(Msg::Back);
         assert_eq!(state.view, View::Item("b".into()));
-        assert!(
-            state.graph.full.contains(&-1),
-            "the entry keeps the folds it was left with"
-        );
         state.update(Msg::Forward);
         assert_eq!(state.view, View::Item("c".into()));
         state.update(Msg::Forward);
@@ -1709,11 +1705,10 @@ mod tests {
         let mut state = chain();
         state.update(Msg::ShowColumn(-1));
         assert!(state.graph.full.contains(&-1));
-        state.update(Msg::ShowColumn(-1));
-        assert!(state.graph.full.is_empty(), "show fewer folds it again");
-        state.update(Msg::ShowColumn(-1));
+        assert_eq!(state.history.len(), 3, "+n more is a step");
         state.update(Msg::ShowAll { up: true });
-        assert!(state.graph.full.is_empty());
+        assert!(state.graph.full.is_empty(), "a depth change folds every column");
+        assert_eq!(state.history.len(), 3, "in the same step");
         state.update(Msg::ToggleDone(-1));
         assert_eq!(state.history.len(), 3, "unfolding stays in the same step");
         assert!(state.graph.done_open.contains(&-1) && state.graph.up == graph::ALL);

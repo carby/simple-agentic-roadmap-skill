@@ -72,27 +72,20 @@ pub fn root(state: &State) -> usize {
         .unwrap_or(0)
 }
 
-/// A crumb's text. An expanded graph's crumb says how it differs from its
-/// page's default, "x · 2 up", "◆ v1 · all up · 2 down" or "x · done
-/// shown"; a long id is cut
-/// to keep that.
-fn crumb_label(history: &[Entry], index: usize) -> String {
+/// A crumb's text, as its name and, for an expanded graph, how it differs
+/// from its page's default: ("x", "2 up"), ("◆ v1", "all up · 2 down"),
+/// ("x", "done shown"). When the breadcrumb is short of room, the name is
+/// cut, never the suffix.
+fn crumb_parts(history: &[Entry], index: usize) -> (String, String) {
     let entry = &history[index];
-    let cut = |id: &str| {
-        if id.chars().count() > 24 {
-            format!("{}…", id.chars().take(23).collect::<String>())
-        } else {
-            id.to_string()
-        }
-    };
-    let (name, long) = match &entry.view {
-        View::Queue => return "Queue".into(),
-        View::Milestones => return "Milestones".into(),
-        View::Item(id) => (id.clone(), cut(id)),
-        View::Milestone(m) => (format!("◆ {m}"), format!("◆ {}", cut(m))),
+    let name = match &entry.view {
+        View::Queue => return ("Queue".into(), String::new()),
+        View::Milestones => return ("Milestones".into(), String::new()),
+        View::Item(id) => id.clone(),
+        View::Milestone(m) => format!("◆ {m}"),
     };
     if !entry.expanded || index == 0 {
-        return name;
+        return (name, String::new());
     }
     let base = &history[index - 1].graph;
     let depth = |n: usize| {
@@ -102,7 +95,7 @@ fn crumb_label(history: &[Entry], index: usize) -> String {
             n.to_string()
         }
     };
-    let mut parts = vec![long];
+    let mut parts = vec![];
     if entry.graph.up != base.up {
         parts.push(format!("{} up", depth(entry.graph.up)));
     }
@@ -117,7 +110,61 @@ fn crumb_label(history: &[Entry], index: usize) -> String {
         };
         parts.push(format!("{word} shown"));
     }
-    parts.join(" · ")
+    if entry.graph.full != base.full {
+        parts.push("more shown".into());
+    }
+    (name, parts.join(" · "))
+}
+
+fn joined(name: &str, suffix: &str) -> String {
+    if suffix.is_empty() {
+        name.to_string()
+    } else {
+        format!("{name} · {suffix}")
+    }
+}
+
+/// The crumbs that fit in `room`, by their place in `trail`, and the
+/// current crumb's text. Its root and the last three show when they fit;
+/// short of room, the middle ones give way to "…" first, oldest first,
+/// then the current name is cut with "…", down to a few characters.
+fn fit_crumbs(labels: &[(String, String)], room: f32, width: &dyn Fn(&str, bool) -> f32) -> (Vec<usize>, String) {
+    let n = labels.len();
+    let mut shown: Vec<usize> = if n <= 4 {
+        (0..n).collect()
+    } else {
+        std::iter::once(0).chain(n - 3..n).collect()
+    };
+    let (name, suffix) = &labels[n - 1];
+    let mut current = joined(name, suffix);
+    let total = |shown: &[usize], current: &str| -> f32 {
+        let mut w = 0.0;
+        for (k, &i) in shown.iter().enumerate() {
+            if k > 0 {
+                w += width(
+                    if i == shown[k - 1] + 1 {
+                        " › "
+                    } else {
+                        " › … › "
+                    },
+                    false,
+                );
+            }
+            w += width(if i == n - 1 { current } else { &labels[i].0 }, true);
+        }
+        w
+    };
+    while total(&shown, &current) > room && shown.len() > 2 {
+        shown.remove(1);
+    }
+    let chars: Vec<char> = name.chars().collect();
+    let mut keep = chars.len();
+    while total(&shown, &current) > room && keep > 4 {
+        keep -= 1;
+        let cut: String = chars[..keep].iter().collect::<String>() + "…";
+        current = joined(&cut, suffix);
+    }
+    (shown, current)
 }
 
 /// The breadcrumb, where the item is in the queue, and back and forward.
@@ -138,44 +185,80 @@ pub fn toolbar(ui: &mut egui::Ui, state: &State, actions: &mut Vec<Action>) {
             actions.push(Action::Msg(Msg::Forward));
         }
         ui.add_space(8.0);
+        // The right side first, so the breadcrumb knows its room.
+        let rest = ui.available_rect_before_wrap();
+        let mut right = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(rest)
+                .layout(egui::Layout::right_to_left(egui::Align::Center)),
+        );
+        if let View::Item(id) = &state.view {
+            if right.button("Show in queue  L").clicked() {
+                actions.push(Action::Msg(Msg::ShowInQueue));
+            }
+            let (_, _, place) = page::neighbours(&state.queue().rows, id);
+            right
+                .label(RichText::new(place).color(palette::FAINT))
+                .on_hover_text("Ctrl+↓ and Ctrl+↑ open the next and previous item");
+        }
+        let used = if matches!(state.view, View::Item(_)) {
+            right.min_rect().width() + 16.0
+        } else {
+            0.0
+        };
         // Its root (the overview the trail started from), then the last
-        // three crumbs.
+        // three crumbs. A page and its expanded copy are one crumb, the
+        // copy's.
         let root = root(state);
-        // A page and its expanded copy are one crumb, the copy's.
         let trail: Vec<usize> = (root..=state.at)
             .filter(|&i| !(i < state.at && state.history[i + 1].expanded))
             .collect();
-        let shown: Vec<usize> = if trail.len() <= 4 {
-            trail.clone()
-        } else {
-            std::iter::once(trail[0])
-                .chain(trail[trail.len() - 3..].iter().copied())
-                .collect()
+        let labels: Vec<(String, String)> = trail
+            .iter()
+            .map(|&i| crumb_parts(&state.history, i))
+            .map(|(name, suffix)| {
+                if suffix.is_empty() {
+                    (name, suffix)
+                } else {
+                    (joined(&name, &suffix), String::new())
+                }
+            })
+            .collect();
+        // The current crumb keeps its suffix apart, to cut only its name.
+        let mut labels = labels;
+        if let Some(last) = labels.last_mut() {
+            *last = crumb_parts(&state.history, state.at);
+        }
+        let spacing = ui.spacing().item_spacing.x;
+        let painter = ui.painter().clone();
+        let body_font = egui::TextStyle::Body.resolve(ui.style());
+        let width = |text: &str, crumb: bool| {
+            let font = if crumb { mono(12.0) } else { body_font.clone() };
+            painter.layout_no_wrap(text.to_string(), font, palette::TEXT).size().x + spacing
         };
-        for (n, &index) in shown.iter().enumerate() {
-            if n > 0 {
-                let skipped = trail.iter().position(|&i| i == index)
-                    != trail.iter().position(|&i| i == shown[n - 1]).map(|p| p + 1);
-                let gap = if skipped { " › … › " } else { " › " };
+        let room = rest.width() - used;
+        let (shown, current) = fit_crumbs(&labels, room, &width);
+        for (k, &pos) in shown.iter().enumerate() {
+            if k > 0 {
+                let gap = if pos == shown[k - 1] + 1 {
+                    " › "
+                } else {
+                    " › … › "
+                };
                 ui.label(RichText::new(gap).color(palette::FAINT));
             }
-            let label = crumb_label(&state.history, index);
+            let index = trail[pos];
             if index == state.at {
-                ui.label(RichText::new(label).font(mono(12.0)).color(palette::TEXT).strong());
-            } else if ui.link(RichText::new(label).font(mono(12.0))).clicked() {
+                ui.label(RichText::new(&current).font(mono(12.0)).color(palette::TEXT).strong())
+                    .on_hover_text(joined(&labels[pos].0, &labels[pos].1));
+            } else if ui
+                .link(RichText::new(&labels[pos].0).font(mono(12.0)))
+                .on_hover_text(&labels[pos].0)
+                .clicked()
+            {
                 actions.push(Action::Msg(Msg::Crumb(index)));
             }
         }
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if let View::Item(id) = &state.view {
-                if ui.button("Show in queue  L").clicked() {
-                    actions.push(Action::Msg(Msg::ShowInQueue));
-                }
-                let (_, _, place) = page::neighbours(&state.queue().rows, id);
-                ui.label(RichText::new(place).color(palette::FAINT))
-                    .on_hover_text("Ctrl+↓ and Ctrl+↑ open the next and previous item");
-            }
-        });
     });
 }
 
@@ -702,6 +785,52 @@ mod tests {
     use eframe::egui::{Key, Modifiers};
 
     type Window = Harness<'static, (State, UiState)>;
+
+    #[test]
+    fn short_of_room_the_middle_crumbs_go_then_the_current_name_is_cut() {
+        // Every character is 10 wide.
+        let width = |text: &str, _: bool| text.chars().count() as f32 * 10.0;
+        let labels: Vec<(String, String)> = [("Queue", ""), ("aaaa", ""), ("bbbb", ""), ("long-item-id", "all up")]
+            .iter()
+            .map(|(a, b)| (a.to_string(), b.to_string()))
+            .collect();
+        let (shown, current) = super::fit_crumbs(&labels, 1000.0, &width);
+        assert_eq!((shown, current.as_str()), (vec![0, 1, 2, 3], "long-item-id · all up"));
+        // "Queue › aaaa › bbbb › long-item-id · all up" is 43 characters.
+        let (shown, _) = super::fit_crumbs(&labels, 400.0, &width);
+        assert_eq!(shown, [0, 2, 3], "the oldest middle crumb goes first");
+        let (shown, current) = super::fit_crumbs(&labels, 300.0, &width);
+        assert_eq!(shown, [0, 3]);
+        assert!(
+            current.ends_with("… · all up"),
+            "the name is cut, not the suffix: {current}"
+        );
+        assert!(width("Queue", true) + width(" › … › ", false) + width(&current, true) <= 300.0);
+    }
+
+    #[test]
+    fn the_breadcrumb_ends_before_the_queue_place() {
+        let long = "an-item-with-a-really-very-long-identifier";
+        let snapshot = snap(
+            vec![
+                open("a", "now", 1, &[]),
+                open("b", "now", 2, &["a"]),
+                open(long, "now", 3, &["b"]),
+                open("c", "now", 4, &[long]),
+                open("d", "now", 5, &["c"]),
+            ],
+            vec![],
+            vec![],
+        );
+        let mut h = window_with(snapshot, long, [760.0, 700.0]);
+        press(&mut h, Key::Enter);
+        h.state_mut().0.update(crate::state::Msg::ShowAll { up: false });
+        h.state_mut().0.update(crate::state::Msg::ShowAll { up: true });
+        h.run();
+        let crumb = h.get_by_label_contains("all up · all down").rect();
+        let place = h.get_by_label_contains("Queue (").rect();
+        assert!(crumb.right() < place.left(), "{crumb:?} runs into {place:?}");
+    }
 
     /// a ← b ← c in Now, with b's text holding links and dated notes long
     /// enough to scroll.
