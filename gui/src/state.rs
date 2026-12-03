@@ -707,7 +707,7 @@ impl State {
                     n.saturating_add_signed(d as isize).max(1)
                 };
                 let (u, d) = (add(self.graph.up, deep_up, up), add(self.graph.down, deep_down, down));
-                self.set_graph(u, d, self.graph.done_open.clone(), BTreeSet::new());
+                self.set_graph(u, d, self.graph.done_open.clone(), self.graph.full.clone());
                 vec![]
             }
             Msg::ShowAll { up } => {
@@ -716,7 +716,7 @@ impl State {
                 } else {
                     (self.graph.up, graph::ALL)
                 };
-                self.set_graph(u, d, self.graph.done_open.clone(), BTreeSet::new());
+                self.set_graph(u, d, self.graph.done_open.clone(), self.graph.full.clone());
                 vec![]
             }
             Msg::ToggleDone(column) => {
@@ -1701,17 +1701,29 @@ mod tests {
     }
 
     #[test]
-    fn a_depth_change_folds_every_column_and_the_folds_travel_together() {
+    fn a_depth_change_keeps_what_was_opened_in_the_same_step() {
         let mut state = chain();
         state.update(Msg::ShowColumn(-1));
         assert!(state.graph.full.contains(&-1));
         assert_eq!(state.history.len(), 3, "+n more is a step");
         state.update(Msg::ShowAll { up: true });
-        assert!(state.graph.full.is_empty(), "a depth change folds every column");
+        assert!(state.graph.full.contains(&-1), "what was opened stays open");
         assert_eq!(state.history.len(), 3, "in the same step");
         state.update(Msg::ToggleDone(-1));
         assert_eq!(state.history.len(), 3, "unfolding stays in the same step");
         assert!(state.graph.done_open.contains(&-1) && state.graph.up == graph::ALL);
+    }
+
+    #[test]
+    fn more_then_every_level_down_stays_open_and_one_back_folds_both() {
+        let mut state = chain();
+        state.update(Msg::ShowColumn(1));
+        state.update(Msg::ShowAll { up: false });
+        state.update(Msg::ShowAll { up: true });
+        assert!(state.graph.full.contains(&1));
+        assert_eq!((state.history.len(), state.at), (3, 2));
+        state.update(Msg::Back);
+        assert!(state.graph.full.is_empty() && state.graph.up == 1 && state.graph.down == 1);
     }
 
     #[test]
