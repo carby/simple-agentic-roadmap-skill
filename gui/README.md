@@ -240,26 +240,38 @@ first, and what waits on it.
   tag is not due for the centre's milestone, but something due for it waits
   on it. Milestones are amber, with √ once reached and red "late N d" once
   their date has passed.
-- **One level each way.** The end cards say what is cut off beyond them,
-  counting each item once ("← +3 further up (2 open, 1 ◇)"); Enter on one
-  adds a level, and "− fewer" takes one away. A node reached by several
-  paths sits at its longest path, so edges always run left to right.
+- **One level each way.** An end card says what is cut off beyond it: how
+  many more levels, and what they hold, counting each item once ("← 2 more
+  levels", "2 open · 1 ◇"). Enter on one opens every level that way, as a
+  step in the history: Back (Alt+←) or Esc returns to one level, with the
+  focus on the end card, and Forward opens them again. The new levels
+  open where the end card was. `[` `]` add a level and `{` `}` take one
+  away, in the same one step; back at the default, the step goes. A node
+  reached by several paths sits at its longest path, so edges always run
+  left to right.
+- **The breadcrumb** shows an opened graph as one crumb that says how it
+  differs from the page's default: "x · 2 up", "◆ v1 · all up · 2 down".
 - **Milestones are end points:** a milestone never pulls in everything due
   for it.
-- **At most three cards a column,** then "+n more in this level". Closed
-  upstream items fold into one "√ n done" card. Show archived unfolds it by
-  default.
+- **At most three cards a column,** then "+n more in this level"; Enter on
+  it opens the column, with the focus on the first card it hid, and "− show
+  fewer" at the column's foot folds it again. Closed upstream items fold
+  into one "√ n done" card. Show archived unfolds it by default. Folds
+  never add a history step, and a change of levels folds every column.
 - **The centre stays where it is.** Levels past the window's edge scroll
-  sideways.
+  sideways. Where a column is cut off, even partly, the edge fades, with a
+  ‹ or › chip that scrolls a window's width that way: the mouse's way
+  there, since the keyboard has the arrows and Tab.
+- **Around a milestone,** headings above the columns say what they hold.
 
 | Key | Does |
 |---|---|
 | Tab | Move into the graph, and between its cards in reading order |
 | ← → ↑ ↓ | Move between cards |
-| Enter, a click | Open a card's page, or act on an end card or fold |
+| Enter, a click | Open a card's page; on an end card, every level that way; on "+n more" or "show fewer", open or fold the column |
 | `[` `]` / `{` `}` | Add a level up or down / take one away |
 | G | Collapse the graph to one line ("↑ 3 · ↓ 2 · ◆ v3"), or expand it |
-| Esc | Back |
+| Esc, Alt+← | Back, which returns an opened graph to one level |
 
 The cards are real keyboard focus, so a screen reader reads each one
 ("waiting, gui-item-page, The GUI's item page, needed first"), column by
@@ -476,6 +488,15 @@ Drawing is checked by hand, before a release and after changing `ui/`:
     its item in the panel, and Alt+← goes back. This repo's roadmap shows
     `check: clean` and no panel; with a 3.0.0 CLI the status bar says check
     needs 3.1.0.
+11. **Opening the graph,** on this repo's roadmap: on an item with levels
+    beyond the first, click "← n more levels". The new columns open where
+    the card was, the breadcrumb reads "id · all up", and a band with a ‹
+    chip shows when a column is cut off; the chip scrolls to it. Alt+←
+    returns to one level, Alt+→ opens them again. With the keyboard, Enter
+    on the end card focuses the first new card, and Esc lands back on the
+    end card. "+n more" opens a column and "− show fewer" folds it, with
+    no history step. A milestone page opens on every level, with no end
+    card on the left.
 
 Under WSL, inotify gets no events for files under `/mnt/c`, so the
 changed-on-disk banner works only for repos on the Linux file system.
