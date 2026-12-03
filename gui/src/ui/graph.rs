@@ -94,8 +94,13 @@ pub fn graph_view(
     // scroll sideways.
     let middle = ((width - CARD_W) / 2.0).max(MARGIN);
     let x0 = middle.max(-(min as f32) * PITCH + MARGIN);
+    // Wide enough to scroll the centre back to the middle when the levels
+    // on its left push it right, so the left side opens the way the right
+    // does: in place, with the rest scrolling.
     let content = vec2(
-        width.max(x0 + max as f32 * PITCH + CARD_W + MARGIN),
+        width
+            .max(x0 + max as f32 * PITCH + CARD_W + MARGIN)
+            .max(x0 - middle + width),
         g.height() + 2.0 * MARGIN,
     );
     let shape_key = format!("{}:{min}:{max}", centre.id());
@@ -894,6 +899,113 @@ pub mod tests {
             state.graph.done_open.is_empty() && state.graph.up == 1,
             "one Back, the default"
         );
+    }
+
+    /// Four neighbours on one side of x, one of which (n4) goes on two
+    /// levels further: the same walk, up or down.
+    fn both_ways(up: bool) {
+        let item = |id: &str, deps: &[&str]| open(id, "now", 1, deps);
+        let items = if up {
+            vec![
+                item("f2", &[]),
+                item("f1", &["f2"]),
+                item("n1", &[]),
+                item("n2", &[]),
+                item("n3", &[]),
+                item("n4", &["f1"]),
+                item("x", &["n1", "n2", "n3", "n4"]),
+            ]
+        } else {
+            vec![
+                item("x", &[]),
+                item("n1", &["x"]),
+                item("n2", &["x"]),
+                item("n3", &["x"]),
+                item("n4", &["x"]),
+                item("f1", &["n4"]),
+                item("f2", &["f1"]),
+            ]
+        };
+        let side = if up { "up" } else { "down" };
+        let column = if up { -1 } else { 1 };
+        let mut h = window_with(snap(items, vec![], vec![]), "x", [1400.0, 900.0]);
+        press(&mut h, Key::Enter);
+
+        // The end card is joined to what leads into it, through +n more.
+        {
+            let g = h.state().0.graph().unwrap();
+            let end = g.position(&format!("further-{side}")).unwrap();
+            let more = g.position(&format!("more{column}")).unwrap();
+            let (a, b) = if up { (end, more) } else { (more, end) };
+            assert!(
+                g.edges.iter().any(|e| e.from == a && e.to == b),
+                "{side}: end card joined to +n more"
+            );
+        }
+
+        // +n more: the column, the focus on the first card it hid.
+        h.get_by_label_contains("more in this level").focus();
+        h.run();
+        press(&mut h, Key::Enter);
+        h.run();
+        assert!(focused(&h).contains(", n3,"), "{side}: {}", focused(&h));
+        assert!(h.query_by_label_contains("more in this level").is_none(), "{side}");
+        {
+            let g = h.state().0.graph().unwrap();
+            let end = g.position(&format!("further-{side}")).unwrap();
+            let n4 = g.position("i:n4").unwrap();
+            let (a, b) = if up { (end, n4) } else { (n4, end) };
+            assert!(
+                g.edges.iter().any(|e| e.from == a && e.to == b),
+                "{side}: joined to n4 now"
+            );
+        }
+
+        // The end card: every level, the column still open, the focus on
+        // the first new card.
+        let was = h.get_by_label_contains(&format!("2 more levels {side}")).rect();
+        let centre_was = h.get_by_label_contains("the centre").rect();
+        h.get_by_label_contains(&format!("2 more levels {side}")).focus();
+        h.run();
+        press(&mut h, Key::Enter);
+        h.run();
+        let now = h.get_by_label_contains(", f1,").rect();
+        assert!(
+            (now.left() - was.left()).abs() < 1.0,
+            "{side}: the new level opens where the end card was: {was:?} then {now:?}"
+        );
+        let centre = h.get_by_label_contains("the centre").rect();
+        assert!(
+            (centre.left() - centre_was.left()).abs() < 1.0,
+            "{side}: the centre stays put"
+        );
+        let state = &h.state().0;
+        let depth = if up { state.graph.up } else { state.graph.down };
+        assert_eq!(depth, crate::graph::ALL, "{side}");
+        assert!(state.graph.full.contains(&column), "{side}: +n more stays open");
+        assert_eq!((state.history.len(), state.at), (3, 2), "{side}: one step");
+        assert!(
+            focused(&h).contains(", f1,"),
+            "{side}: the first new card, not {}",
+            focused(&h)
+        );
+        h.get_by_label(&format!("x · all {side} · more shown"));
+
+        // One Back: the default, the focus on the end card.
+        press(&mut h, Key::Escape);
+        h.run();
+        let state = &h.state().0;
+        assert!(
+            state.graph.full.is_empty() && state.graph.up == 1 && state.graph.down == 1,
+            "{side}"
+        );
+        assert!(focused(&h).starts_with("2 more levels"), "{side}: {}", focused(&h));
+    }
+
+    #[test]
+    fn up_and_down_open_the_same_way() {
+        both_ways(false);
+        both_ways(true);
     }
 
     #[test]
