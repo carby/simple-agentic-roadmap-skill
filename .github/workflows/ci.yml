@@ -1,7 +1,11 @@
 name: CI
 
+# A pull request runs only the jobs its paths need (see `changes`), and once:
+# branches other than master run CI through their pull request, or by hand.
+# A push to master runs everything.
 on:
   push:
+    branches: [master]
   pull_request:
   # By hand, from any branch: the whole gate, plus the GUI's binaries, so a
   # change can be tried on a platform nobody here builds for.
@@ -10,6 +14,12 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request cancels the run it replaces. Every other run
+# has a group of its own, so no master run is ever cancelled or dropped.
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 # The CLI and its package live in cli/; the action and the roadmap stay at the
 # root. `working-directory` applies to run steps only, never to `uses:` steps.
 defaults:
@@ -17,12 +27,42 @@ defaults:
     working-directory: cli
 
 jobs:
+  # Which jobs this run needs. A pull request's paths decide, through
+  # .github/ci-areas.sh, from the merge commit against its first parent:
+  # exactly what the pull request changes. Any other run needs everything.
+  changes:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: .
+    outputs:
+      cli: ${{ steps.areas.outputs.cli }}
+      gui: ${{ steps.areas.outputs.gui }}
+      platforms: ${{ steps.areas.outputs.platforms }}
+      action: ${{ steps.areas.outputs.action }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      - id: areas
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT" = pull_request ] && git rev-parse -q --verify HEAD^1 >/dev/null; then
+            git diff --no-renames --name-only HEAD^1 HEAD | .github/ci-areas.sh >> "$GITHUB_OUTPUT"
+          else
+            echo "$EVENT: every job runs"
+            printf 'cli=true\ngui=true\nplatforms=true\naction=true\n' >> "$GITHUB_OUTPUT"
+          fi
+
   # The CLI in cli/: its test suite, the template, SKILL.md and the docs.
   # The test files are TypeScript, which Node runs only from 22.18, so they
   # always run on the newest 22. On `floor`, every test that runs the CLI as a
   # subprocess runs it on Node 22.0.0 instead, the oldest that package.json's
   # engines allows, and so does the bundled CLI.
   cli:
+    needs: changes
+    if: needs.changes.outputs.cli == 'true'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -58,6 +98,8 @@ jobs:
   # rust-toolchain.toml pins. The tests run the real CLI, built from this
   # commit, to check that its export still parses.
   gui:
+    needs: changes
+    if: needs.changes.outputs.gui == 'true'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -88,8 +130,12 @@ jobs:
   # building only what they need. The gui job covers Linux. Without
   # ROADMAP_CLI the real-CLI test skips itself. On Windows the shell-script
   # fake CLIs are gated out, and .cmd fakes run instead, with the runner's
-  # node. The cache is saved from master only.
+  # node. The cache is saved from master only. It isn't part of the `ci`
+  # gate: a macOS runner can be unavailable for a quarter of an hour, and
+  # that mustn't block a merge.
   gui-platforms:
+    needs: changes
+    if: needs.changes.outputs.platforms == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -159,6 +205,8 @@ jobs:
   # package isn't published from here, so the action gets this commit's
   # build as a tarball through its `package` input.
   action:
+    needs: changes
+    if: needs.changes.outputs.action == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -192,3 +240,17 @@ jobs:
           dir: roadmap
           package: ${{ steps.pack.outputs.tgz }}
           base: ${{ steps.base.outputs.ref }}
+
+  # The one check the master ruleset requires besides CodeQL's. A job skipped
+  # because its paths didn't change counts as passed, and a failed or
+  # cancelled one fails the gate. `always()` is what makes it run when a job
+  # it needs fails: a skipped gate would count as passed.
+  ci:
+    if: always()
+    needs: [changes, cli, gui, action]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every job this change needs passed
+        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        working-directory: .
+        run: exit 1

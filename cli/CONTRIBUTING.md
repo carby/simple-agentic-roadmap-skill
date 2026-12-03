@@ -83,16 +83,48 @@ The tests fail until all four are done.
 
 ## CI
 
-`.github/workflows/ci.yml` has two jobs:
-- `node`: lint, types and the test suite above, then the CLI bundled the way
+`.github/workflows/ci.yml` runs on pull requests, on pushes to master and by
+hand. It has these jobs:
+- `cli`: lint, types and the test suite above, then the CLI bundled the way
   `roadmap.zip` carries it, run against this repo's roadmap and the fixture.
   It runs twice: `latest` on the newest Node 22, and `floor`, where the tests
   that run the CLI as a subprocess, and the bundle, run on Node 22.0.0, the
   oldest that `engines` allows.
+- `gui`: the GUI's format, lint, build and tests on Linux, with the CLI built
+  from the same commit.
+- `gui-platforms`: the GUI's tests on macOS and Windows.
 - `action`: runs the client-side check the way a consuming repo does, through
   `uses: ./`, with this commit packed into a tarball and passed as the action's
   `package` input. It checks the fixture, and it checks this repo's own
   `roadmap/` with `--base`.
+- `gui-delivery`: the GUI's binaries, on master and on a run started by hand.
+- `ci`: the gate. It fails when a job it needs failed or was cancelled, and
+  a skipped job counts as passed. Besides CodeQL, it is the only check the
+  master ruleset requires. `gui-platforms` isn't part of it, so a macOS
+  runner that never comes can't block a merge.
+
+A pull request runs only the jobs its paths need. The `changes` job decides
+through `.github/ci-areas.sh`, which follows what each job reads:
+
+| A change to | Runs |
+|---|---|
+| `cli/`, `biome.json` | `cli`, `gui`, `action` |
+| `action.yml` | `cli`, `action` |
+| `LICENSE`, `CLAUDE.md` (the CLI's tests read them) | `cli` |
+| `gui/` | `gui`, `gui-platforms` |
+| `roadmap/` (some GUI tests assert on its real items) | `gui`, `action` |
+| `README.md`, `.gitignore`, `.gitattributes`, `.claude/` | nothing |
+| anything else, `.github/` included | everything |
+
+When a job starts reading another part of the repo, add it to the script and
+to this table. A push to master and a run started by hand run everything.
+A branch without a pull request gets CI by hand:
+
+```bash
+gh workflow run ci.yml --ref <branch>
+```
+
+A new push to a pull request cancels the run it replaces.
 
 ## Releasing
 
