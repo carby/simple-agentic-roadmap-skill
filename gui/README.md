@@ -256,7 +256,9 @@ first, and what waits on it.
 - **At most three cards a column,** then "+n more in this level"; Enter on
   it opens the column, with the focus on the first card it hid, and "− show
   fewer" at the column's foot folds it again. Closed upstream items fold
-  into one "√ n done" card. Show archived unfolds it by default. Folds
+  into one "√ n done" card; Enter on it shows them all, since they never
+  count against the three, and Enter again folds them. Show archived
+  unfolds it by default. Folds
   never add a history step, and a change of levels folds every column.
 - **The centre stays where it is.** Levels past the window's edge scroll
   sideways. Where a column is cut off, even partly, the edge fades, with a

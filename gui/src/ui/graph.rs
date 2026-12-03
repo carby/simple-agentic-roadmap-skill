@@ -839,6 +839,37 @@ pub mod tests {
     }
 
     #[test]
+    fn one_enter_on_the_closed_fold_shows_every_closed_item() {
+        use crate::queue::tests::closed;
+        let snapshot = snap(
+            vec![
+                open("x", "now", 1, &["a", "s1", "s2", "s3", "s4"]),
+                open("a", "now", 2, &[]),
+            ],
+            ["s1", "s2", "s3", "s4"]
+                .iter()
+                .map(|id| closed(id, "shipped", &[], &["x"]))
+                .collect(),
+            vec![],
+        );
+        let mut h = window_with(snapshot, "x", [1400.0, 900.0]);
+        press(&mut h, Key::Enter);
+        h.get_by_label_contains("4 done. Enter shows them").focus();
+        h.run();
+        press(&mut h, Key::Enter);
+        h.run();
+        for id in ["s1", "s2", "s3", "s4"] {
+            assert!(
+                h.query_by_label_contains(&format!(", {id},")).is_some(),
+                "{id} shows after one Enter"
+            );
+        }
+        assert!(h.query_by_label_contains("more in this level").is_none());
+        assert!(h.query_by_label_contains("Show fewer").is_none());
+        h.get_by_label_contains("4 done, shown. Enter folds them");
+    }
+
+    #[test]
     fn more_opens_a_column_and_show_fewer_folds_it() {
         let item = |id: &str, deps: &[&str]| open(id, "now", 1, deps);
         let snapshot = snap(
