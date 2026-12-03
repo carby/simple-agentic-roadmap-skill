@@ -15,7 +15,7 @@ use std::path::Path;
 
 use eframe::egui::{self, Align2, Color32, RichText, ScrollArea, TextStyle};
 
-use crate::cli::{Problem, RawOutput};
+use crate::cli::{Asked, Found, Problem, RawOutput};
 use crate::graph::Node;
 use crate::state::{Load, Msg, State, View};
 
@@ -599,14 +599,69 @@ pub fn describe(problem: &Problem) -> (String, String) {
             format!("This CLI answers with JSON schema {schema}; this GUI reads schema 1"),
             output(raw),
         ),
-        Problem::NoJson { raw } => (
-            "This CLI didn't answer with JSON schema 1 (`roadmap export` arrived in 2.3.0)".into(),
-            output(raw),
-        ),
+        Problem::NoJson { raw, asked: None } => ("This CLI didn't answer with JSON schema 1".into(), output(raw)),
+        Problem::NoJson {
+            raw,
+            asked: Some(asked),
+        } => no_json(raw, asked),
         Problem::TimedOut { raw, after } => (format!("The CLI was killed after {} s", after.as_secs()), output(raw)),
         Problem::BadSnapshot { error, raw } => (format!("The CLI's answer isn't a snapshot: {error}"), output(raw)),
     }
 }
+
+/// Export got no JSON: what `--version` said, how the CLI was found, and,
+/// for one too old, what to do.
+fn no_json(raw: &RawOutput, asked: &Asked) -> (String, String) {
+    let (a, b, c) = crate::cli::EXPORT_FROM;
+    let needs = format!("the GUI needs {a}.{b}.{c} or later");
+    let runs = |v: &str| match asked.found {
+        Found::Path => format!("This repo runs roadmap {v}"),
+        Found::Npx => format!("npx --no -- roadmap runs roadmap {v} here"),
+        Found::Flag => format!("--cli runs roadmap {v}"),
+        Found::EnvVar => format!("ROADMAP_CLI runs roadmap {v}"),
+    };
+    let headline = match &asked.version {
+        Some(v) if crate::cli::below(v, crate::cli::EXPORT_FROM) => {
+            let fix = match asked.found {
+                Found::Path => format!(
+                    "Bump the pin: npm install -D {PACKAGE}@{a}, or if the repo pins none, update the global one: \
+                     npm install -g {PACKAGE}@{a}"
+                ),
+                Found::Npx => format!(
+                    "Pin it in this repo, which npx then finds first: npm install -D {PACKAGE}@{a}, or install it \
+                     globally: npm install -g {PACKAGE}@{a}"
+                ),
+                Found::Flag | Found::EnvVar => format!("Point it at roadmap {a}.{b}.{c} or later"),
+            };
+            format!("{}; {needs}. {fix}", runs(v))
+        }
+        Some(v) => format!("{}, which didn't answer with JSON schema 1", runs(v)),
+        None => "This CLI didn't answer with JSON schema 1".into(),
+    };
+    const HANDS_OFF: &str = "A global roadmap runs the copy the repo pins, when it pins one.";
+    let found = match asked.found {
+        Found::Path => format!("The CLI is roadmap on PATH. {HANDS_OFF}"),
+        Found::Npx => "No roadmap is on PATH, so the CLI is npx --no -- roadmap. It runs the nearest copy in a \
+                       node_modules, in this repo or any folder above it: a stray ~/package.json counts."
+            .into(),
+        Found::Flag => format!("The CLI is --cli {:?}. {HANDS_OFF}", asked.label),
+        Found::EnvVar => format!("The CLI is ROADMAP_CLI={:?}. {HANDS_OFF}", asked.label),
+    };
+    let mut detail = found;
+    if asked.version.is_none() {
+        detail.push_str("\n--version didn't name a version either.");
+    }
+    detail.push_str("\n\n");
+    detail.push_str(&output(raw));
+    if let Some(version) = &asked.raw {
+        detail.push_str("\n\n");
+        detail.push_str(&output(version));
+    }
+    (headline, detail)
+}
+
+/// The npm package the CLI ships in.
+const PACKAGE: &str = "simple-agentic-roadmap-skill";
 
 fn output(raw: &RawOutput) -> String {
     let status = match raw.status {
@@ -671,8 +726,8 @@ mod tests {
             stderr: "roadmap: error: argument command: invalid choice: 'export'\n".into(),
             timed_out: false,
         };
-        let (headline, detail) = describe(&Problem::NoJson { raw });
-        assert!(headline.contains("schema 1"));
+        let (headline, detail) = describe(&Problem::NoJson { raw, asked: None });
+        assert_eq!(headline, "This CLI didn't answer with JSON schema 1");
         assert!(detail.contains("$ roadmap export --dir /r\nexit 2"));
         assert!(detail.contains("invalid choice: 'export'"));
     }

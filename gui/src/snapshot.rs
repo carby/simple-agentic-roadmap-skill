@@ -186,7 +186,7 @@ mod tests {
                 schema: 1,
                 ok: true,
                 warnings: vec!["w".into()],
-                version: "2.3.0".into(),
+                version: "3.0.0".into(),
                 dir: "/r/roadmap".into(),
                 git: set.then(|| Git {
                     branch: set.then(|| "main".into()),
@@ -255,6 +255,7 @@ mod tests {
         };
         let env = crate::cli::Env {
             cli_override: Some(text),
+            override_from_env: false,
             path: std::env::var_os("PATH"),
             cwd: repo().into(),
         };

@@ -17,25 +17,59 @@ use crate::snapshot::{SCHEMA, Snapshot};
 /// How long a command may run before it is killed.
 pub const TIMEOUT: Duration = Duration::from_secs(30);
 
+/// How long `--version` may take when the GUI asks why `export` failed.
+pub const VERSION_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// The release that added `roadmap export`, the GUI's only way to read a
+/// roadmap. Below it nothing loads.
+pub const EXPORT_FROM: (u64, u64, u64) = (3, 0, 0);
+
+/// Whether `version` is older than `floor`; one that won't parse is too.
+pub fn below(version: &str, floor: (u64, u64, u64)) -> bool {
+    let mut parts = version
+        .split(|c: char| !c.is_ascii_digit())
+        .map(|p| p.parse::<u64>().ok());
+    let triple = (parts.next().flatten(), parts.next().flatten(), parts.next().flatten());
+    match triple {
+        (Some(a), Some(b), Some(c)) => (a, b, c) < floor,
+        _ => true,
+    }
+}
+
 /// The parts of the environment that decide which CLI runs, passed in as a
 /// value so tests never read or set the process environment.
 #[derive(Debug, Clone, Default)]
 pub struct Env {
     /// `--cli` on the command line, else `ROADMAP_CLI`.
     pub cli_override: Option<String>,
+    /// Whether `cli_override` came from `ROADMAP_CLI`, not `--cli`.
+    pub override_from_env: bool,
     pub path: Option<OsString>,
     pub cwd: PathBuf,
 }
 
 impl Env {
     pub fn from_process(cli_flag: Option<String>) -> Env {
+        let (cli_override, override_from_env) = pick_override(cli_flag, std::env::var("ROADMAP_CLI").ok());
         Env {
-            cli_override: cli_flag
-                .or_else(|| std::env::var("ROADMAP_CLI").ok())
-                .filter(|s| !s.trim().is_empty()),
+            cli_override,
+            override_from_env,
             path: std::env::var_os("PATH"),
             cwd: std::env::current_dir().unwrap_or_default(),
         }
+    }
+}
+
+/// `--cli`, else `ROADMAP_CLI`, a blank one counting as none; and whether
+/// it is the variable.
+fn pick_override(flag: Option<String>, var: Option<String>) -> (Option<String>, bool) {
+    let given = |s: &Option<String>| s.as_ref().is_some_and(|s| !s.trim().is_empty());
+    if given(&flag) {
+        (flag, false)
+    } else if given(&var) {
+        (var, true)
+    } else {
+        (None, false)
     }
 }
 
@@ -46,6 +80,20 @@ pub struct Cli {
     pub args: Vec<String>,
     /// How the status bar names it.
     pub label: String,
+    pub found: Found,
+}
+
+/// How the CLI was found, for saying so when it doesn't answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Found {
+    /// `--cli`.
+    Flag,
+    /// `ROADMAP_CLI`.
+    EnvVar,
+    /// `roadmap` on PATH, which hands off to a copy the repo pins.
+    Path,
+    /// `npx --no -- roadmap`, the nearest copy in a node_modules.
+    Npx,
 }
 
 /// Which CLI to run: the override; else `roadmap` on PATH, which hands off
@@ -65,6 +113,11 @@ pub fn resolve(env: &Env) -> Result<Cli, Vec<String>> {
             program,
             args: rest.to_vec(),
             label: text.clone(),
+            found: if env.override_from_env {
+                Found::EnvVar
+            } else {
+                Found::Flag
+            },
         });
     }
     if let Some(program) = find("roadmap") {
@@ -72,6 +125,7 @@ pub fn resolve(env: &Env) -> Result<Cli, Vec<String>> {
             label: "roadmap".into(),
             program,
             args: vec![],
+            found: Found::Path,
         });
     }
     if let Some(program) = find("npx") {
@@ -79,6 +133,7 @@ pub fn resolve(env: &Env) -> Result<Cli, Vec<String>> {
             label: "npx --no -- roadmap".into(),
             program,
             args: vec!["--no".into(), "--".into(), "roadmap".into()],
+            found: Found::Npx,
         });
     }
     Err(vec![
@@ -153,12 +208,25 @@ pub enum Problem {
     /// A document with a schema this GUI doesn't read.
     UnsupportedSchema { schema: Box<Value>, raw: RawOutput },
     /// stdout isn't one JSON document: a CLI from before the schema, npx
-    /// without the package, or a crash before any output.
-    NoJson { raw: RawOutput },
+    /// without the package, or a crash before any output. `export` adds
+    /// what the same CLI says its version is.
+    NoJson { raw: RawOutput, asked: Option<Box<Asked>> },
     /// Killed after the timeout.
     TimedOut { raw: RawOutput, after: Duration },
     /// A schema-1 `ok` document that isn't the snapshot.
     BadSnapshot { error: String, raw: RawOutput },
+}
+
+/// What `--version` said when `export` got no JSON, and how that CLI was
+/// found.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Asked {
+    pub found: Found,
+    pub label: String,
+    /// The version it printed, if it ran and printed one.
+    pub version: Option<String>,
+    /// `--version`'s own output; None when it couldn't start.
+    pub raw: Option<RawOutput>,
 }
 
 /// One problem of a refused write, as `rule: "refused"` lists them.
@@ -384,10 +452,10 @@ pub fn document(raw: RawOutput, timeout: Duration) -> Result<Value, Problem> {
     }
     let doc: Value = match serde_json::from_str(raw.stdout.trim()) {
         Ok(doc @ Value::Object(_)) => doc,
-        _ => return Err(Problem::NoJson { raw }),
+        _ => return Err(Problem::NoJson { raw, asked: None }),
     };
     let Some(schema) = doc.get("schema").cloned() else {
-        return Err(Problem::NoJson { raw });
+        return Err(Problem::NoJson { raw, asked: None });
     };
     if schema.as_i64() != Some(SCHEMA) {
         return Err(Problem::UnsupportedSchema {
@@ -425,10 +493,52 @@ pub fn export(cli: &Cli, dir: &Path, timeout: Duration) -> Result<Snapshot, Prob
     let cwd = dir.parent().unwrap_or(dir);
     let dir_arg = dir.display().to_string();
     let raw = run(cli, &["export", "--dir", &dir_arg], None, cwd, timeout)?;
-    let doc = document(raw.clone(), timeout)?;
+    let doc = match document(raw.clone(), timeout) {
+        Err(Problem::NoJson { raw, .. }) => {
+            return Err(Problem::NoJson {
+                raw,
+                asked: Some(Box::new(ask_version(cli, cwd, VERSION_TIMEOUT))),
+            });
+        }
+        doc => doc?,
+    };
     serde_json::from_value(doc).map_err(|e| Problem::BadSnapshot {
         error: e.to_string(),
         raw,
+    })
+}
+
+/// `cli --version`, run from `cwd` so it reaches the same copy a hand-off
+/// or npx did. Any failure only means no version.
+fn ask_version(cli: &Cli, cwd: &Path, timeout: Duration) -> Asked {
+    let raw = run(cli, &["--version"], None, cwd, timeout).ok();
+    Asked {
+        found: cli.found,
+        label: cli.label.clone(),
+        version: raw.as_ref().and_then(version_of),
+        raw,
+    }
+}
+
+/// The version in `roadmap X.Y.Z` (`roadmap.py X.Y.Z` before 2.0.0) on
+/// stdout of a run that exited 0. Nothing else counts: npm's errors and
+/// notices name versions of other packages.
+fn version_of(raw: &RawOutput) -> Option<String> {
+    if raw.timed_out || raw.status != Some(0) {
+        return None;
+    }
+    raw.stdout.lines().find_map(|line| {
+        let mut words = line.split_whitespace();
+        let (Some("roadmap" | "roadmap.py"), Some(version), None) = (words.next(), words.next(), words.next()) else {
+            return None;
+        };
+        let core = version.split_once('-').map_or(version, |(core, _)| core);
+        let parts: Vec<&str> = core.split('.').collect();
+        (parts.len() == 3
+            && parts
+                .iter()
+                .all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit())))
+        .then(|| version.to_string())
     })
 }
 
@@ -485,6 +595,54 @@ mod portable_tests {
     }
 
     #[test]
+    fn the_flag_wins_over_the_variable_and_blank_is_none() {
+        let s = |v: &str| Some(v.to_string());
+        assert_eq!(pick_override(s("a"), s("b")), (s("a"), false));
+        assert_eq!(pick_override(None, s("b")), (s("b"), true));
+        assert_eq!(pick_override(s(" "), s("b")), (s("b"), true));
+        assert_eq!(pick_override(None, s("  ")), (None, false));
+    }
+
+    fn printed(status: Option<i32>, stdout: &str, stderr: &str) -> Option<String> {
+        version_of(&RawOutput {
+            status,
+            stdout: stdout.into(),
+            stderr: stderr.into(),
+            ..RawOutput::default()
+        })
+    }
+
+    #[test]
+    fn only_a_roadmap_version_line_on_a_clean_exit_is_a_version() {
+        assert_eq!(printed(Some(0), "roadmap 2.0.1\n", "").as_deref(), Some("2.0.1"));
+        assert_eq!(printed(Some(0), "roadmap.py 1.5.0\n", "").as_deref(), Some("1.5.0"));
+        assert_eq!(
+            printed(Some(0), "roadmap 3.2.0-rc.1\n", "").as_deref(),
+            Some("3.2.0-rc.1")
+        );
+        // npm's notices go to stderr and don't count.
+        let notice = "npm notice New major version of npm available! 10.9.2 -> 11.0.0\n";
+        assert_eq!(printed(Some(0), "roadmap 2.0.1\n", notice).as_deref(), Some("2.0.1"));
+        // npx without the package names some other roadmap's version.
+        let canceled = "npm error npx canceled due to missing packages and no YES option: [\"roadmap@1.0.4\"]\n";
+        assert_eq!(printed(Some(1), "", canceled), None);
+        assert_eq!(printed(Some(1), "roadmap 2.0.1\n", ""), None);
+        assert_eq!(printed(Some(0), "npm 11.0.0\n", ""), None);
+        assert_eq!(printed(Some(0), "roadmap 2.0\n", ""), None);
+        assert_eq!(printed(Some(0), "roadmap 2.0.1 extra\n", ""), None);
+        assert_eq!(printed(None, "roadmap 2.0.1\n", ""), None);
+    }
+
+    #[test]
+    fn below_compares_releases_and_an_unparsed_version_is_below() {
+        assert!(below("2.0.1", EXPORT_FROM));
+        assert!(!below("3.0.0", EXPORT_FROM));
+        assert!(!below("3.0.0-rc.1", EXPORT_FROM));
+        assert!(!below("10.0.0", EXPORT_FROM));
+        assert!(below("nonsense", EXPORT_FROM));
+    }
+
+    #[test]
     fn a_path_is_run_as_it_is_and_a_name_is_looked_up() {
         assert!(is_path("./bin/roadmap", false));
         assert!(!is_path("node", false));
@@ -514,6 +672,7 @@ mod windows_tests {
             label: program.display().to_string(),
             program,
             args: vec![],
+            found: Found::Flag,
         }
     }
 
@@ -531,6 +690,7 @@ mod windows_tests {
         fake(&bin, "roadmap.cmd", r#"node "%~dp0\args.js" %*"#);
         let env = Env {
             cli_override: None,
+            override_from_env: false,
             path: Some(bin.clone().into_os_string()),
             cwd: tmp.path().into(),
         };
@@ -582,6 +742,22 @@ mod windows_tests {
     }
 
     #[test]
+    fn a_cmd_shim_too_old_for_export_is_named_by_its_version() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("roadmap");
+        fs::create_dir(&dir).unwrap();
+        let body = "if \"%1\"==\"--version\" (\necho roadmap 2.0.1\nexit /b 0\n)\n\
+                    echo roadmap: error: argument command: invalid choice: 'export' 1>&2\nexit /b 2";
+        let program = fake(tmp.path(), "roadmap.cmd", body);
+        let problem = export(&cli(program), &dir, TIMEOUT).unwrap_err();
+        let (headline, _) = crate::ui::describe(&problem);
+        assert!(
+            headline.starts_with("--cli runs roadmap 2.0.1; the GUI needs 3.0.0"),
+            "{headline}"
+        );
+    }
+
+    #[test]
     fn a_missing_program_is_missing() {
         let tmp = tempfile::tempdir().unwrap();
         let problem = run(&cli(tmp.path().join("nope.exe")), &[], None, tmp.path(), TIMEOUT).unwrap_err();
@@ -608,6 +784,7 @@ mod tests {
             label: program.display().to_string(),
             program,
             args: vec![],
+            found: Found::Flag,
         }
     }
 
@@ -630,6 +807,7 @@ mod tests {
         fs::create_dir(&bin).unwrap();
         let env = |over: Option<&str>| Env {
             cli_override: over.map(String::from),
+            override_from_env: false,
             path: Some(bin.clone().into_os_string()),
             cwd: tmp.path().into(),
         };
@@ -644,13 +822,21 @@ mod tests {
             Cli {
                 program: roadmap,
                 args: vec![],
-                label: "roadmap".into()
+                label: "roadmap".into(),
+                found: Found::Path,
             }
         );
+        assert_eq!(resolve(&env(None)).unwrap().found, Found::Path);
 
         let over = resolve(&env(Some("node '/a b/roadmap.js' --x"))).unwrap();
         assert_eq!(over.args, ["/a b/roadmap.js", "--x"]);
         assert_eq!(over.label, "node '/a b/roadmap.js' --x");
+        assert_eq!(over.found, Found::Flag);
+        let from_var = Env {
+            override_from_env: true,
+            ..env(Some("node roadmap.js"))
+        };
+        assert_eq!(resolve(&from_var).unwrap().found, Found::EnvVar);
         assert_eq!(
             resolve(&env(Some("./bin/roadmap"))).unwrap().program,
             PathBuf::from("./bin/roadmap")
@@ -691,7 +877,7 @@ mod tests {
     fn a_cli_from_before_the_schema_answers_without_json() {
         // What roadmap 2.2.0 prints for `export`: a usage error on stderr, exit 2.
         let script = "echo 'usage: roadmap [-h] [--version] command ...' >&2\necho \"roadmap: error: argument command: invalid choice: 'export'\" >&2\nexit 2";
-        let Err(Problem::NoJson { raw }) = answer(script) else {
+        let Err(Problem::NoJson { raw, asked: None }) = answer(script) else {
             panic!("expected NoJson")
         };
         assert_eq!(raw.status, Some(2));
@@ -818,5 +1004,143 @@ mod tests {
             checked("echo 'usage: roadmap'; exit 2"),
             Err(Problem::NoJson { .. })
         ));
+    }
+
+    /// The usage error roadmap 2.x gives `export`, and for `--version`
+    /// what `version` says: a script that works as `roadmap` and as `npx`.
+    fn old_cli(version: &str) -> String {
+        format!(
+            "case \" $* \" in *\" --version \"*) {version};; esac\n\
+             echo \"roadmap: error: argument command: invalid choice: 'export'\" >&2\nexit 2"
+        )
+    }
+
+    /// A repo with a roadmap and a bin folder, the fake installed in it as
+    /// `name`, and the banner export's failure gives with `env` resolving.
+    fn banner(name: &str, script: &str, over: Option<(&str, bool)>) -> (String, String) {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().canonicalize().unwrap();
+        let (bin, dir) = (root.join("bin"), root.join("roadmap"));
+        fs::create_dir(&bin).unwrap();
+        fs::create_dir(&dir).unwrap();
+        let program = fake(&bin, name, script);
+        let env = Env {
+            cli_override: over.map(|(text, _)| text.replace("<fake>", &program.display().to_string())),
+            override_from_env: over.is_some_and(|(_, var)| var),
+            path: Some(bin.into_os_string()),
+            cwd: root.clone(),
+        };
+        let problem = export(&resolve(&env).unwrap(), &dir, TIMEOUT).unwrap_err();
+        let (headline, detail) = crate::ui::describe(&problem);
+        assert!(
+            !headline.contains("2.3.0") && !detail.contains("2.3.0"),
+            "{headline}\n{detail}"
+        );
+        (headline, detail)
+    }
+
+    #[test]
+    fn roadmap_on_path_too_old_says_so_and_to_bump_the_pin() {
+        let (headline, detail) = banner("roadmap", &old_cli("echo 'roadmap 2.0.1'; exit 0"), None);
+        assert_eq!(
+            headline,
+            "This repo runs roadmap 2.0.1; the GUI needs 3.0.0 or later. Bump the pin: npm install -D \
+             simple-agentic-roadmap-skill@3, or if the repo pins none, update the global one: npm install -g \
+             simple-agentic-roadmap-skill@3"
+        );
+        assert!(detail.starts_with("The CLI is roadmap on PATH. A global roadmap runs the copy the repo pins"));
+        assert!(detail.contains("roadmap export --dir"), "{detail}");
+        assert!(detail.contains("invalid choice: 'export'"), "{detail}");
+        assert!(
+            detail.contains("roadmap --version\nexit 0\n--- stdout ---\nroadmap 2.0.1"),
+            "{detail}"
+        );
+    }
+
+    #[test]
+    fn npx_too_old_says_it_may_be_a_copy_above_the_repo() {
+        let (headline, detail) = banner("npx", &old_cli("echo 'roadmap 2.0.1'; exit 0"), None);
+        assert!(
+            headline.starts_with(
+                "npx --no -- roadmap runs roadmap 2.0.1 here; the GUI needs 3.0.0 or later. Pin it in this repo"
+            ),
+            "{headline}"
+        );
+        assert!(
+            detail.starts_with("No roadmap is on PATH, so the CLI is npx --no -- roadmap"),
+            "{detail}"
+        );
+        assert!(detail.contains("~/package.json"), "{detail}");
+        assert!(detail.contains("npx --no -- roadmap --version"), "{detail}");
+    }
+
+    #[test]
+    fn a_named_cli_too_old_is_named_by_how_it_was_given() {
+        let script = old_cli("echo 'roadmap 2.0.1'; exit 0");
+        let (headline, detail) = banner("old", &script, Some(("<fake>", false)));
+        assert_eq!(
+            headline,
+            "--cli runs roadmap 2.0.1; the GUI needs 3.0.0 or later. Point it at roadmap 3.0.0 or later"
+        );
+        assert!(detail.starts_with("The CLI is --cli \""), "{detail}");
+        assert!(
+            detail.contains("A global roadmap runs the copy the repo pins"),
+            "{detail}"
+        );
+        let (headline, detail) = banner("old", &script, Some(("<fake>", true)));
+        assert!(
+            headline.starts_with("ROADMAP_CLI runs roadmap 2.0.1; the GUI needs 3.0.0"),
+            "{headline}"
+        );
+        assert!(detail.starts_with("The CLI is ROADMAP_CLI=\""), "{detail}");
+    }
+
+    #[test]
+    fn without_a_version_the_banner_says_only_that_there_was_no_json() {
+        // npx without the package: an npm error naming another roadmap.
+        let canceled =
+            "echo 'npm error npx canceled due to missing packages and no YES option: [\"roadmap@1.0.4\"]' >&2; exit 1";
+        let (headline, detail) = banner("npx", &old_cli(canceled), None);
+        assert_eq!(headline, "This CLI didn't answer with JSON schema 1");
+        assert!(detail.contains("--version didn't name a version either."), "{detail}");
+        assert!(detail.contains("roadmap@1.0.4"), "npm's words are kept: {detail}");
+    }
+
+    #[test]
+    fn a_new_enough_cli_without_json_is_named_with_its_version() {
+        let (headline, _) = banner("roadmap", &old_cli("echo 'roadmap 3.0.0'; exit 0"), None);
+        assert_eq!(
+            headline,
+            "This repo runs roadmap 3.0.0, which didn't answer with JSON schema 1"
+        );
+    }
+
+    #[test]
+    fn version_is_asked_from_where_export_ran() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().canonicalize().unwrap();
+        let dir = root.join("roadmap");
+        fs::create_dir(&dir).unwrap();
+        let log = root.join("log");
+        let script = format!(
+            "echo \"$(pwd) $1\" >> '{}'\n{}",
+            log.display(),
+            old_cli("echo 'roadmap 2.0.1'; exit 0")
+        );
+        export(&cli(fake(&root, "fake-cli", &script)), &dir, TIMEOUT).unwrap_err();
+        let here = root.display();
+        assert_eq!(
+            fs::read_to_string(&log).unwrap(),
+            format!("{here} export\n{here} --version\n")
+        );
+    }
+
+    #[test]
+    fn a_hung_version_is_no_version_and_no_timeout() {
+        let tmp = tempfile::tempdir().unwrap();
+        let program = fake(tmp.path(), "roadmap", "sleep 30");
+        let asked = ask_version(&cli(program), tmp.path(), Duration::from_secs(1));
+        assert_eq!(asked.version, None);
+        assert!(asked.raw.is_some_and(|r| r.timed_out));
     }
 }
