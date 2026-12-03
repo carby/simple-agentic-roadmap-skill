@@ -348,11 +348,17 @@ pub fn draw(ui: &mut egui::Ui, state: &State, view: &mut UiState, cx: &Context) 
     for action in &actions {
         match action {
             Action::Msg(Msg::Visit(node)) => view.graph_focus = Some(node.key()),
-            // Back from an expanded graph: to the end card that opened it.
+            // Back from an expanded graph: to the card that opened it.
             Action::Msg(Msg::Back | Msg::Escape) if state.history[state.at].expanded && !state.raw_frontmatter => {
                 let base = &state.history[state.at - 1].graph;
-                let word = if state.graph.up != base.up { "up" } else { "down" };
-                view.graph_focus = Some(format!("further-{word}"));
+                view.graph_focus = Some(if state.graph.up != base.up {
+                    "further-up".into()
+                } else if state.graph.down != base.down {
+                    "further-down".into()
+                } else {
+                    // The first fold card, by its key's prefix.
+                    "done".into()
+                });
             }
             _ => {}
         }

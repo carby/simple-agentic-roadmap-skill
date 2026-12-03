@@ -73,7 +73,8 @@ pub fn root(state: &State) -> usize {
 }
 
 /// A crumb's text. An expanded graph's crumb says how it differs from its
-/// page's default, "x · 2 up" or "◆ v1 · all up · 2 down"; a long id is cut
+/// page's default, "x · 2 up", "◆ v1 · all up · 2 down" or "x · done
+/// shown"; a long id is cut
 /// to keep that.
 fn crumb_label(history: &[Entry], index: usize) -> String {
     let entry = &history[index];
@@ -107,6 +108,15 @@ fn crumb_label(history: &[Entry], index: usize) -> String {
     }
     if entry.graph.down != base.down {
         parts.push(format!("{} down", depth(entry.graph.down)));
+    }
+    if entry.graph.done_unfolded != base.done_unfolded {
+        let word = if matches!(entry.view, View::Milestone(_)) {
+            "closed"
+        } else {
+            "done"
+        };
+        let how = if entry.graph.done_unfolded { "shown" } else { "folded" };
+        parts.push(format!("{word} {how}"));
     }
     parts.join(" · ")
 }

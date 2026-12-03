@@ -237,7 +237,8 @@ pub enum Msg {
         up: i32,
         down: i32,
     },
-    /// Fold or unfold the closed upstream items.
+    /// Show the closed upstream items, or fold them: the same history
+    /// step as a change of levels.
     ToggleDone,
     /// An end card: every level on that side.
     ShowAll {
@@ -705,7 +706,7 @@ impl State {
                     n.saturating_add_signed(d as isize).max(1)
                 };
                 let (u, d) = (add(self.graph.up, deep_up, up), add(self.graph.down, deep_down, down));
-                self.set_depth(u, d);
+                self.set_graph(u, d, self.graph.done_unfolded);
                 vec![]
             }
             Msg::ShowAll { up } => {
@@ -714,22 +715,12 @@ impl State {
                 } else {
                     (self.graph.up, graph::ALL)
                 };
-                self.set_depth(u, d);
+                self.set_graph(u, d, self.graph.done_unfolded);
                 vec![]
             }
             Msg::ToggleDone => {
-                self.graph.done_unfolded = !self.graph.done_unfolded;
-                // The default and its expanded copy fold together.
-                let unfolded = self.graph.done_unfolded;
-                let at = self.at;
-                if self.history[at].expanded {
-                    self.history[at - 1].graph.done_unfolded = unfolded;
-                }
-                if let Some(next) = self.history.get_mut(at + 1)
-                    && next.expanded
-                {
-                    next.graph.done_unfolded = unfolded;
-                }
+                let (u, d) = (self.graph.up, self.graph.down);
+                self.set_graph(u, d, !self.graph.done_unfolded);
                 vec![]
             }
             Msg::ShowColumn(column) => {
@@ -896,30 +887,34 @@ impl State {
         }
     }
 
-    /// Show `up` and `down` levels. Past the default, that is one history
-    /// step: the first change pushes an expanded copy of the page, later
-    /// ones change it in place, and one back to the default returns to the
-    /// entry before it. A depth that reaches the end is kept as `ALL`.
-    fn set_depth(&mut self, up: usize, down: usize) {
+    /// Show `up` and `down` levels, with the closed items `unfolded` or
+    /// not. Past the default, that is one history step: the first change
+    /// pushes an expanded copy of the page, later ones change it in place,
+    /// and one back to the default returns to the entry before it. A depth
+    /// that reaches the end is kept as `ALL`.
+    fn set_graph(&mut self, up: usize, down: usize, unfolded: bool) {
         if !matches!(self.view, View::Item(_) | View::Milestone(_)) {
             return;
         }
         let (deep_up, deep_down) = self.depths();
         let norm = |n: usize, deep: usize| if n >= deep { graph::ALL } else { n.max(1) };
-        let new = (norm(up, deep_up), norm(down, deep_down));
-        let now = (norm(self.graph.up, deep_up), norm(self.graph.down, deep_down));
+        let new = (norm(up, deep_up), norm(down, deep_down), unfolded);
+        let now = (
+            norm(self.graph.up, deep_up),
+            norm(self.graph.down, deep_down),
+            self.graph.done_unfolded,
+        );
         if new == now {
             return;
         }
         let at = self.at;
         if self.history[at].expanded {
             let base = &self.history[at - 1].graph;
-            if new == (norm(base.up, deep_up), norm(base.down, deep_down)) {
+            if new == (norm(base.up, deep_up), norm(base.down, deep_down), base.done_unfolded) {
                 // Back at the default: this step goes, with what came after.
                 self.history.truncate(at);
                 self.at = at - 1;
                 let mut entry = self.history[at - 1].clone();
-                entry.graph.done_unfolded = self.graph.done_unfolded;
                 entry.graph.full.clear();
                 self.history[at - 1] = entry.clone();
                 self.show(entry);
@@ -944,6 +939,7 @@ impl State {
         if new.1 != now.1 {
             self.graph.down = new.1;
         }
+        self.graph.done_unfolded = unfolded;
         self.save();
     }
 
@@ -1497,12 +1493,15 @@ mod tests {
         assert_eq!(state.graph().unwrap().cards[0].key, "i:b");
         assert_eq!(state.page().unwrap().id, "b");
 
-        state.update(Msg::ToggleDone);
+        state.update(Msg::ShowColumn(-1));
         visit(&mut state, "c");
-        assert!(state.graph.done_unfolded, "a new page starts at the default");
+        assert!(state.graph.full.is_empty(), "a new page starts at the default");
         state.update(Msg::Back);
         assert_eq!(state.view, View::Item("b".into()));
-        assert!(!state.graph.done_unfolded, "the entry keeps the folds it was left with");
+        assert!(
+            state.graph.full.contains(&-1),
+            "the entry keeps the folds it was left with"
+        );
         state.update(Msg::Forward);
         assert_eq!(state.view, View::Item("c".into()));
         state.update(Msg::Forward);
@@ -1697,11 +1696,27 @@ mod tests {
         state.update(Msg::ShowAll { up: true });
         assert!(state.graph.full.is_empty());
         state.update(Msg::ToggleDone);
-        assert!(state.history[1].graph.done_unfolded, "the default unfolds with it");
+        assert_eq!(state.history.len(), 3, "unfolding stays in the same step");
+        assert!(state.graph.done_unfolded && state.graph.up == graph::ALL);
+    }
+
+    #[test]
+    fn showing_the_closed_items_is_a_step_that_back_folds() {
+        let mut state = chain();
+        state.update(Msg::ToggleDone);
+        assert_eq!((state.history.len(), state.at), (3, 2));
+        assert!(state.graph.done_unfolded && state.history[2].expanded);
+        assert!(!state.history[1].graph.done_unfolded, "the default stays folded");
         state.update(Msg::Back);
+        assert!(!state.graph.done_unfolded, "Back folds them");
+        state.update(Msg::Forward);
         assert!(state.graph.done_unfolded);
         state.update(Msg::ToggleDone);
-        assert!(!state.history[2].graph.done_unfolded, "and the expanded copy");
+        assert_eq!(
+            (state.history.len(), state.at),
+            (2, 1),
+            "folding again returns to the default"
+        );
     }
 
     #[test]

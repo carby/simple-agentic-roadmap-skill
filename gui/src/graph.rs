@@ -94,10 +94,10 @@ pub enum Kind {
     },
     Milestone(MilestoneCard),
     /// Closed upstream items, folded: "√ n done" (or "closed", around a
-    /// milestone). Enter unfolds them.
+    /// milestone). Enter shows them in its place, as a history step that
+    /// Back undoes.
     Done {
         count: usize,
-        unfolded: bool,
     },
     /// "+n more in this level"; Enter shows them all. `first` is the key of
     /// the first card it hides, which takes its place.
@@ -621,24 +621,22 @@ pub fn build(snapshot: &Snapshot, centre: &Node, opts: &Opts, today: Date) -> Gr
             for n in &items {
                 list.push((node_card(&ix, centre, n, column, today), vec![n.clone()]));
             }
-            if !closed.is_empty() {
+            // Where unfolded closed items go: they never count against the
+            // cap, so one Enter shows them all.
+            let mut closed_at = None;
+            if !closed.is_empty() && opts.done_unfolded {
+                closed_at = Some(list.len());
+            } else if !closed.is_empty() {
                 let count = closed.len();
-                let unfolded = opts.done_unfolded;
                 list.push((
                     Card {
-                        label: if unfolded {
-                            format!("{count} {done_word}, shown. Enter folds them")
-                        } else {
-                            format!("{count} {done_word}. Enter shows them")
-                        },
-                        kind: Kind::Done { count, unfolded },
+                        label: format!("{count} {done_word}. Enter shows them; Back folds them"),
+                        kind: Kind::Done { count },
                         node: None,
                         column,
                         row: 0,
                         key: format!("done{column}"),
                     },
-                    // Its items' own cards, when they show, take their
-                    // edges: they come after it.
                     closed.clone(),
                 ));
             }
@@ -660,13 +658,20 @@ pub fn build(snapshot: &Snapshot, centre: &Node, opts: &Opts, today: Date) -> Gr
             } else if list.len() > CAP {
                 let hidden: Vec<(Card, Vec<Node>)> = list.split_off(CAP - 1);
                 let first = hidden[0].0.key.clone();
-                let count: usize = hidden
+                let mut count: usize = hidden
                     .iter()
                     .map(|(c, _)| match c.kind {
-                        Kind::Done { count, .. } => count,
+                        Kind::Done { count } => count,
                         _ => 1,
                     })
                     .sum();
+                let mut hidden: Vec<Node> = hidden.into_iter().flat_map(|(_, nodes)| nodes).collect();
+                // Unfolded closed items past the cut go with the open ones.
+                if closed_at.is_some_and(|at| at >= CAP - 1) {
+                    count += closed.len();
+                    hidden.extend(closed.iter().cloned());
+                    closed_at = None;
+                }
                 list.push((
                     Card {
                         label: format!("{count} more in this level. Enter shows them"),
@@ -676,20 +681,15 @@ pub fn build(snapshot: &Snapshot, centre: &Node, opts: &Opts, today: Date) -> Gr
                         row: 0,
                         key: format!("more{column}"),
                     },
-                    hidden.into_iter().flat_map(|(_, nodes)| nodes).collect(),
+                    hidden,
                 ));
             }
-            // Unfolded closed items show under their fold card, all of
-            // them: they never count against the cap, so one Enter shows
-            // them and the fold card is the one thing that folds them.
-            if opts.done_unfolded
-                && let Some(at) = list.iter().position(|(c, _)| matches!(c.kind, Kind::Done { .. }))
-            {
+            if let Some(at) = closed_at {
                 let cards: Vec<(Card, Vec<Node>)> = closed
                     .iter()
                     .map(|n| (node_card(&ix, centre, n, column, today), vec![n.clone()]))
                     .collect();
-                list.splice(at + 1..at + 1, cards);
+                list.splice(at..at, cards);
             }
         }
         for (row, (mut card, nodes)) in list.into_iter().enumerate() {
@@ -1156,13 +1156,7 @@ pub mod tests {
         );
         let g = graph(&s, "x", &Opts::default());
         assert_eq!(at(&g, -1), ["i:a", "done-1"]);
-        assert_eq!(
-            g.cards[g.position("done-1").unwrap()].kind,
-            Kind::Done {
-                count: 2,
-                unfolded: false
-            }
-        );
+        assert_eq!(g.cards[g.position("done-1").unwrap()].kind, Kind::Done { count: 2 });
         assert!(g.position("further-up").is_none(), "closed items aren't expanded past");
         assert!(
             g.edges
@@ -1180,8 +1174,8 @@ pub mod tests {
         );
         assert_eq!(
             at(&g, -1),
-            ["i:a", "done-1", "i:old", "i:older"],
-            "unfolded, they all show: they never count against the cap"
+            ["i:a", "i:old", "i:older"],
+            "unfolded, they show in the fold card's place, all of them"
         );
         let older = &g.cards[g.position("i:older").unwrap()];
         assert!(matches!(&older.kind, Kind::Item { declined: true, outcome: Some(o), .. } if o == "declined"));
@@ -1208,19 +1202,16 @@ pub mod tests {
         };
         let g = graph(&s, "x", &unfolded);
         assert_eq!(at(&g, -1), ["i:a", "i:b", "more-1"]);
-        assert!(matches!(
-            g.cards[g.position("more-1").unwrap()].kind,
-            Kind::More { count: 4, .. }
-        ));
+        assert!(
+            matches!(g.cards[g.position("more-1").unwrap()].kind, Kind::More { count: 4, .. }),
+            "c, d and the two closed ones"
+        );
         let full = Opts {
             full: BTreeSet::from([-1]),
             ..unfolded
         };
         let g = graph(&s, "x", &full);
-        assert_eq!(
-            at(&g, -1),
-            ["i:a", "i:b", "i:c", "i:d", "done-1", "i:old", "i:older", "fewer-1"]
-        );
+        assert_eq!(at(&g, -1), ["i:a", "i:b", "i:c", "i:d", "i:old", "i:older", "fewer-1"]);
     }
 
     #[test]
@@ -1297,7 +1288,7 @@ pub mod tests {
         ));
         assert_eq!(
             g.cards[g.position("done-2").unwrap()].label,
-            "1 closed. Enter shows them"
+            "1 closed. Enter shows them; Back folds them"
         );
         assert_eq!(at(&g, 1), ["i:w"]);
         assert!(g.position("i:done").is_none());
@@ -1405,13 +1396,7 @@ pub mod tests {
         let g = build(&s, &centre, &Opts { up, ..Opts::default() }, today());
         let folds: Vec<&Card> = g.cards.iter().filter(|c| c.key.starts_with("done")).collect();
         assert_eq!(folds.len(), 1);
-        assert_eq!(
-            folds[0].kind,
-            Kind::Done {
-                count: 2,
-                unfolded: false
-            }
-        );
+        assert_eq!(folds[0].kind, Kind::Done { count: 2 });
         assert_eq!(folds[0].column, -3, "the leftmost column of items");
         assert!(g.edges.iter().all(|e| g.cards[e.from].column < g.cards[e.to].column));
         assert!(g.position("further-up").is_none());
