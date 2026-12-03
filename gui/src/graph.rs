@@ -104,14 +104,13 @@ pub enum Kind {
     Done {
         count: usize,
     },
-    /// "+n more in this level"; Enter shows them all. `first` is the key of
-    /// the first card it hides, which takes its place.
+    /// "+n more in this level"; Enter shows them all in its place, as a
+    /// history step that Back undoes. `first` is the key of the first card
+    /// it hides, which takes the focus.
     More {
         count: usize,
         first: String,
     },
-    /// At the foot of a column "+n more" opened: Enter folds it again.
-    Less,
     /// The end of one side: what is cut off beyond it, every level of it.
     /// Enter shows them all.
     Further {
@@ -323,12 +322,22 @@ fn side(walk: &Walk, up: bool, limit: usize, exclude: &HashSet<Node>) -> Side {
     while !frontier.is_empty() {
         depth += 1;
         let mut next = Vec::new();
+        // An opened fold's items show what they waited on, past the limit:
+        // the next column out, with its edges. They go first, so what
+        // they reach shows even when another path reaches it too.
+        let opened: HashSet<Node> = frontier
+            .iter()
+            .filter(|n| up && walk.pass.contains(*n) && (*n == walk.centre || dist.contains_key(*n)))
+            .cloned()
+            .collect();
+        frontier.sort_by_key(|n| !opened.contains(n));
         for node in &frontier {
+            let past = opened.contains(node);
             for n in walk.next(node, up) {
                 if exclude.contains(&n) || !seen.insert(n.clone()) {
                     continue;
                 }
-                if depth <= limit {
+                if depth <= limit || past {
                     dist.insert(n.clone(), depth);
                 } else {
                     cut.push(n.clone());
@@ -699,19 +708,7 @@ pub fn build(snapshot: &Snapshot, centre: &Node, opts: &Opts, today: Date) -> Gr
             for n in &milestones {
                 list.push((node_card(&ix, centre, n, column, today), vec![n.clone()]));
             }
-            if list.len() > CAP && opts.full.contains(&column) {
-                list.push((
-                    Card {
-                        label: "Show fewer in this level. Enter folds the column".into(),
-                        kind: Kind::Less,
-                        node: None,
-                        column,
-                        row: 0,
-                        key: format!("fewer{column}"),
-                    },
-                    vec![],
-                ));
-            } else if list.len() > CAP {
+            if list.len() > CAP && !opts.full.contains(&column) {
                 let hidden: Vec<(Card, Vec<Node>)> = list.split_off(CAP - 1);
                 let first = hidden[0].0.key.clone();
                 let mut count: usize = hidden
@@ -1168,10 +1165,9 @@ pub mod tests {
         let g = graph(&s, "x", &full);
         assert_eq!(
             at(&g, -1),
-            ["i:a", "i:b", "i:c", "i:d", "i:e", "fewer-1"],
-            "show fewer sits at the column's foot"
+            ["i:a", "i:b", "i:c", "i:d", "i:e"],
+            "every card, and no card to fold them: Back does"
         );
-        assert_eq!(g.cards[g.position("fewer-1").unwrap()].kind, Kind::Less);
     }
 
     #[test]
@@ -1267,7 +1263,7 @@ pub mod tests {
             ..unfolded
         };
         let g = graph(&s, "x", &full);
-        assert_eq!(at(&g, -1), ["i:a", "i:b", "i:c", "i:d", "i:old", "i:older", "fewer-1"]);
+        assert_eq!(at(&g, -1), ["i:a", "i:b", "i:c", "i:d", "i:old", "i:older"]);
     }
 
     #[test]
@@ -1309,7 +1305,8 @@ pub mod tests {
         assert_eq!(at(&g, -3), ["i:a", "done-3"]);
         assert!(g.edges.iter().all(|e| g.cards[e.from].column < g.cards[e.to].column));
 
-        // At one level, what is past it is under the end card.
+        // At one level, the opened fold still shows the next column, with
+        // its edge, and no end card.
         let g = graph(
             &s,
             "x",
@@ -1318,15 +1315,20 @@ pub mod tests {
                 ..Opts::default()
             },
         );
-        let further = &g.cards[g.position("further-up").unwrap()];
-        assert_eq!(
-            further.kind,
-            Kind::Further {
-                up: true,
-                levels: 1,
-                detail: "1 done".into()
-            }
+        assert_eq!(at(&g, -1), ["i:old"]);
+        assert_eq!(at(&g, -2), ["done-2"]);
+        assert!(g.position("further-up").is_none());
+        let (old, fold) = (g.position("i:old").unwrap(), g.position("done-2").unwrap());
+        assert!(g.edges.iter().any(|e| e.from == fold && e.to == old), "the arrow");
+        let g = graph(
+            &s,
+            "x",
+            &Opts {
+                done_open: BTreeSet::from([-1, -2]),
+                ..Opts::default()
+            },
         );
+        assert_eq!(at(&g, -3), ["i:a", "done-3"], "and so on, a column per fold");
     }
 
     #[test]

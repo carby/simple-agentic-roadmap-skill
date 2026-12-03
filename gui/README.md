@@ -199,7 +199,9 @@ Enter or a double-click on a queue row opens the item's page.
 
 - **The toolbar** has Back and Forward, a breadcrumb (its root and the last
   three pages; a click jumps there and drops what was ahead), where the item
-  is in the queue ("Queue (6 of 8)"), and Show in queue.
+  is in the queue ("Queue (6 of 8)"), and Show in queue. The breadcrumb
+  takes only the room the rest leaves: short of it, the middle crumbs give
+  way to "…", then the current page's id is cut.
 - **The header stays put** while the page scrolls: the item's state, id and
   title, its bucket, rank and dates, its milestones, why it waits in full,
   and one line that counts what it waits on ("2 open dependencies, 1 needed
@@ -250,22 +252,22 @@ first, and what waits on it.
   reached by several paths sits at its longest path, so edges always run
   left to right.
 - **The breadcrumb** shows an opened graph as one crumb that says how it
-  differs from the page's default: "x · 2 up", "◆ v1 · all up · 2 down".
+  differs from the page's default: "x · 2 up", "◆ v1 · all up · 2 down",
+  "x · done shown", "x · more shown".
 - **Milestones are end points:** a milestone never pulls in everything due
   for it.
 - **At most three cards a column,** then "+n more in this level"; Enter on
-  it opens the column, with the focus on the first card it hid, and "− show
-  fewer" at the column's foot folds it again. Closed upstream items fold
-  into one "√ n done" card per column. Enter on it shows them all in its
-  place, since they never count against the three, and what they waited
-  on in the next column out: its closed items in a fold of their own, the
-  rest past the page's levels under the end card. So the closed history
-  opens a column at a time. It is all one step in the history: one Back
-  folds every column again, with the focus on a fold card, and the
-  breadcrumb reads "x · done shown" meanwhile. Show archived unfolds them
-  all by default. Opening
-  a column never adds a history step, and a change of levels folds every
-  column.
+  it shows the whole column in its place, with the focus on the first card
+  it hid. Closed upstream items fold into one "√ n done" card per column;
+  Enter on it shows them all in its place, since they never count against
+  the three, and the next column out with what they waited on: its closed
+  items in a fold of their own, which opens in turn, so the closed history
+  opens a column at a time.
+- **One step in the history** holds every way of opening the graph: levels,
+  "+n more" and "√ n done". One Back folds it all to the page's default,
+  with the focus on the card that opened it, and Forward opens it again. A
+  change of levels folds the "+n more" columns. Show archived unfolds the
+  closed items by default.
 - **The centre stays where it is.** Levels past the window's edge scroll
   sideways. Where a column is cut off, even partly, the edge fades, with a
   ‹ or › chip that scrolls a window's width that way: the mouse's way
@@ -276,7 +278,7 @@ first, and what waits on it.
 |---|---|
 | Tab | Move into the graph, and between its cards in reading order |
 | ← → ↑ ↓ | Move between cards |
-| Enter, a click | Open a card's page; on an end card, every level that way; on "+n more" or "show fewer", open or fold the column |
+| Enter, a click | Open a card's page; on an end card, every level that way; on "+n more" or "√ n done", what it folds |
 | `[` `]` / `{` `}` | Add a level up or down / take one away |
 | G | Collapse the graph to one line ("↑ 3 · ↓ 2 · ◆ v3"), or expand it |
 | Esc, Alt+← | Back, which returns an opened graph to one level |
@@ -502,11 +504,12 @@ Drawing is checked by hand, before a release and after changing `ui/`:
     chip shows when a column is cut off; the chip scrolls to it. Alt+←
     returns to one level, Alt+→ opens them again. With the keyboard, Enter
     on the end card focuses the first new card, and Esc lands back on the
-    end card. "+n more" opens a column and "− show fewer" folds it, with
-    no history step. One click on "√ n done" shows every closed item in
-    its place, with what they waited on in the next column (a closed one in
-    a new fold, which opens in turn); one Alt+← folds them all again. A milestone page opens on every level, with no end
-    card on the left.
+    end card. "+n more" opens a column, leaving no card to fold it. One
+    click on "√ n done" shows every closed item in its place, with what
+    they waited on in the next column, arrows drawn (a closed one in a new
+    fold, which opens in turn); one Alt+← folds it all again. A milestone
+    page opens on every level, with no end card on the left. In a narrow
+    window the breadcrumb never runs under "Queue (n of m)".
 
 Under WSL, inotify gets no events for files under `/mnt/c`, so the
 changed-on-disk banner works only for repos on the Linux file system.

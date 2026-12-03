@@ -398,10 +398,6 @@ fn draw_card(
                 focus = Some(first.clone());
                 Some(Msg::ShowColumn(card.column))
             }
-            Kind::Less => {
-                focus = Some(format!("more{}", card.column));
-                Some(Msg::ShowColumn(card.column))
-            }
             Kind::Further { up, .. } => {
                 view.graph_anchor = Some((card.column, at, keyboard));
                 focus = None;
@@ -410,7 +406,7 @@ fn draw_card(
             _ => None,
         };
         if let Some(msg) = msg {
-            if keyboard || !matches!(card.kind, Kind::More { .. } | Kind::Less) {
+            if keyboard || !matches!(card.kind, Kind::More { .. }) {
                 view.graph_focus = focus;
             }
             actions.push(Action::Msg(msg));
@@ -603,21 +599,6 @@ fn paint_card(p: &Painter, card: &Card, rect: Rect, is_centre: bool, milestone_c
             put(
                 p,
                 line(p, "in this level", body(11.5), palette::FAINT, inner),
-                x,
-                top + 42.0,
-            );
-        }
-        Kind::Less => {
-            soft(p);
-            put(
-                p,
-                line(p, "− show fewer", mono(12.0), palette::MUTED, inner),
-                x,
-                top + 22.0,
-            );
-            put(
-                p,
-                line(p, "fold this level", body(11.5), palette::FAINT, inner),
                 x,
                 top + 42.0,
             );
@@ -867,7 +848,6 @@ pub mod tests {
             );
         }
         assert!(h.query_by_label_contains("more in this level").is_none());
-        assert!(h.query_by_label_contains("Show fewer").is_none());
         assert!(h.query_by_label_contains("4 done").is_none(), "the fold card gives way");
         h.get_by_label("x · done shown");
         press(&mut h, Key::Escape);
@@ -898,8 +878,8 @@ pub mod tests {
         press(&mut h, Key::Enter);
         enter_on(&mut h, "1 done. Enter shows them");
         assert!(h.query_by_label_contains(", s1,").is_some());
-        // What s1 waited on is a level further: the end card says so.
-        enter_on(&mut h, "1 more level up: 1 done");
+        assert!(h.query_by_label_contains("more level").is_none(), "no end card between");
+        // What s1 waited on shows at once, folded in turn.
         enter_on(&mut h, "1 done. Enter shows them");
         assert!(
             h.query_by_label_contains(", s0,").is_some(),
@@ -917,7 +897,7 @@ pub mod tests {
     }
 
     #[test]
-    fn more_opens_a_column_and_show_fewer_folds_it() {
+    fn more_opens_a_column_and_back_folds_it() {
         let item = |id: &str, deps: &[&str]| open(id, "now", 1, deps);
         let snapshot = snap(
             vec![
@@ -937,13 +917,16 @@ pub mod tests {
         press(&mut h, Key::Enter);
         h.run();
         assert_eq!(focused(&h), "ready, c, C", "the first card it hid");
-        h.get_by_label_contains("Show fewer").focus();
+        assert!(
+            h.query_by_label_contains("more in this level").is_none(),
+            "no card left"
+        );
+        assert_eq!(h.state().0.history.len(), 3, "a history step");
+        h.get_by_label("x · more shown");
+        press(&mut h, Key::Escape);
         h.run();
-        press(&mut h, Key::Enter);
-        h.run();
-        assert!(h.state().0.graph.full.is_empty());
-        assert!(focused(&h).contains("more in this level"));
-        assert_eq!(h.state().0.history.len(), 2, "folds never touch history");
+        assert!(h.state().0.graph.full.is_empty(), "Back folds it");
+        assert!(focused(&h).contains("more in this level"), "onto the card");
     }
 
     #[test]
