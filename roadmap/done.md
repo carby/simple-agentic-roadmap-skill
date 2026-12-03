@@ -13,12 +13,13 @@ append-only. See [`README.md`](README.md).
 ### Milestones (3)
 
 - **GUI polish** — 2027-03-31: 2 shipped
-- **GUI editing: change the roadmap from the GUI** — 2027-02-28: 4 shipped
+- **GUI editing: change the roadmap from the GUI** — 2027-02-28: 5 shipped
 - **GUI preview: the read-only view** — 2026-12-31: 7 shipped
 
-### 2026-12 (7)
+### 2026-12 (8)
 
 - **shipped** [Rethink how the item page's graph expands and reaches further levels](archive/gui-graph-expand.md) — closed 2026-12-03 as `#54` — for GUI polish (2027-03-31) — changed from the plan
+- **shipped** [Name a CLI too old for the GUI, and the copy that ran](archive/gui-old-cli.md) — closed 2026-12-03 as `#56` — for GUI editing: change the roadmap from the GUI (2027-02-28) — as planned
 - **shipped** [Windows polish for the GUI: no console window, no leftover processes](archive/gui-windows-polish.md) — closed 2026-12-03 as `#55` — for GUI polish (2027-03-31) — as planned
 - **shipped** [close takes a reason, and writes the closing paragraph itself](archive/close-body.md) — closed 2026-12-02 as `#52` — for GUI editing: change the roadmap from the GUI (2027-02-28) — changed from the plan
 - **shipped** [Show check problems in the GUI](archive/gui-check-panel.md) — closed 2026-12-02 as `#53` — for GUI editing: change the roadmap from the GUI (2027-02-28) — changed from the plan
