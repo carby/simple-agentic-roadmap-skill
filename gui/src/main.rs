@@ -2,9 +2,14 @@
 //! roadmap only through the `roadmap` CLI, keeps no state between runs, and
 //! never commits.
 
+// A GUI program on Windows, so no console window opens beside it; see
+// console.rs for how --help still prints in a terminal.
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
 mod app;
 mod check;
 mod cli;
+mod console;
 mod edit;
 mod graph;
 mod lanes;
@@ -42,10 +47,12 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Option<Args>, String> {
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "-h" | "--help" => {
+                console::attach();
                 println!("{USAGE}");
                 return Ok(None);
             }
             "--version" => {
+                console::attach();
                 println!("roadmap-gui {}", env!("CARGO_PKG_VERSION"));
                 return Ok(None);
             }
@@ -64,6 +71,7 @@ fn main() -> ExitCode {
         Ok(Some(args)) => args,
         Ok(None) => return ExitCode::SUCCESS,
         Err(message) => {
+            console::attach();
             eprintln!("{USAGE}\n\nroadmap-gui: error: {message}");
             return ExitCode::from(2);
         }
@@ -95,6 +103,7 @@ fn main() -> ExitCode {
     ) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
+            console::attach();
             eprintln!("roadmap-gui: {e}");
             ExitCode::FAILURE
         }
