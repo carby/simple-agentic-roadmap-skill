@@ -389,7 +389,16 @@ impl State {
                             self.selected = Some(id);
                         }
                     }
-                    Err(problem) => self.problem = Some(problem),
+                    Err(problem) => {
+                        if matches!(problem, Problem::NoJson { .. }) {
+                            // Check got the same non-answer, and the
+                            // banner says why; its own would only repeat
+                            // it without the version.
+                            self.check = None;
+                            self.checking = false;
+                        }
+                        self.problem = Some(problem);
+                    }
                 }
                 vec![]
             }
@@ -1245,6 +1254,7 @@ mod tests {
                 status: Some(2),
                 ..RawOutput::default()
             },
+            asked: None,
         }
     }
 
@@ -2118,6 +2128,29 @@ mod tests {
         );
         let effects = state.update(Msg::Reload);
         assert!(matches!(effects.as_slice(), [Effect::Export { .. }]));
+    }
+
+    #[test]
+    fn a_load_without_json_drops_the_checks_answer_whichever_comes_first() {
+        // The load fails first, then check's own non-answer arrives.
+        let (mut state, _) = State::new(Some(dir()));
+        assert!(state.checking);
+        done(&mut state, 1, Err(no_json()));
+        assert!(!state.checking);
+        state.update(Msg::CheckDone {
+            generation: 1,
+            result: Err(no_json()),
+        });
+        assert_eq!(state.check, None);
+        assert!(state.problem.is_some());
+        // Check answers first.
+        let (mut state, _) = State::new(Some(dir()));
+        state.update(Msg::CheckDone {
+            generation: 1,
+            result: Err(no_json()),
+        });
+        done(&mut state, 1, Err(no_json()));
+        assert_eq!(state.check, None);
     }
 
     #[test]

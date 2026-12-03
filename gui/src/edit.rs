@@ -18,14 +18,7 @@ pub fn version_gate(version: &str) -> Option<String> {
 /// Whether `version` is older than 3.1.0, the first release with
 /// `check --json` and the JSON write results; one that won't parse is too.
 pub fn too_old(version: &str) -> bool {
-    let mut parts = version
-        .split(|c: char| !c.is_ascii_digit())
-        .map(|p| p.parse::<u64>().ok());
-    let triple = (parts.next().flatten(), parts.next().flatten(), parts.next().flatten());
-    match triple {
-        (Some(a), Some(b), Some(c)) => (a, b, c) < EDITS_FROM,
-        _ => true,
-    }
+    crate::cli::below(version, EDITS_FROM)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

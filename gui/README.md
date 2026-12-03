@@ -395,8 +395,11 @@ file isn't counted a second time.
 - **It shows the CLI's own words when something goes wrong:**
   - when the CLI can't be found;
   - when the CLI refuses, as `[rule] message`;
-  - when the CLI answers without JSON, which an older CLI does: you get
-    the command, the exit status, stdout and stderr as printed;
+  - when the CLI answers without JSON, which an older CLI does: it asks
+    the same CLI for `--version`. Below 3.0.0 the banner names the
+    version, how the CLI was found (`--cli`, `ROADMAP_CLI`, `roadmap` on
+    PATH or `npx --no -- roadmap`) and what to do. Under it you get each
+    command, its exit status, and its stdout and stderr as printed;
   - when the CLI answers with a schema this GUI doesn't read;
   - when the CLI hangs: it is killed after 30 s.
 
@@ -475,10 +478,15 @@ Drawing is checked by hand, before a release and after changing `ui/`:
 6. **Open folder…:** typing a path works. Browse… opens a system dialog
    where an xdg portal runs. Under WSLg there may be none, and then the
    path field still works.
-7. **An old CLI:** `cargo run -- --cli "npx -y
-   simple-agentic-roadmap-skill@2.2.0 roadmap" ..` shows the "didn't answer
-   with JSON schema 1" banner, an empty window, and the CLI's usage error
-   word for word.
+7. **An old CLI:**
+   - `cargo run -- --cli "npx -y -p simple-agentic-roadmap-skill@2.2.0
+     roadmap" ..` shows "--cli runs roadmap 2.2.0; the GUI needs 3.0.0 or
+     later", an empty window, and under the banner the CLI's usage error
+     and its `--version`, word for word;
+   - in a scratch repo whose package.json pins
+     `simple-agentic-roadmap-skill@2.0.1`, a global `roadmap` 3.x on PATH
+     and no `--cli`, the banner says "This repo runs roadmap 2.0.1" and to
+     bump the pin.
 8. **No CLI:** `cargo run -- --cli "nope" ..`, or a PATH without `roadmap`
    and `npx`, shows "The roadmap CLI wasn't found", listing what was tried.
 

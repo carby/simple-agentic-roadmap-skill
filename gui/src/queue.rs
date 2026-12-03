@@ -1430,6 +1430,7 @@ pub mod tests {
         let gui = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
         let env = crate::cli::Env {
             cli_override: Some(text),
+            override_from_env: false,
             path: std::env::var_os("PATH"),
             cwd: gui.into(),
         };
