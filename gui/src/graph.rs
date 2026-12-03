@@ -637,13 +637,10 @@ pub fn build(snapshot: &Snapshot, centre: &Node, opts: &Opts, today: Date) -> Gr
                         row: 0,
                         key: format!("done{column}"),
                     },
-                    if unfolded { vec![] } else { closed.clone() },
+                    // Its items' own cards, when they show, take their
+                    // edges: they come after it.
+                    closed.clone(),
                 ));
-                if unfolded {
-                    for n in &closed {
-                        list.push((node_card(&ix, centre, n, column, today), vec![n.clone()]));
-                    }
-                }
             }
             for n in &milestones {
                 list.push((node_card(&ix, centre, n, column, today), vec![n.clone()]));
@@ -666,7 +663,7 @@ pub fn build(snapshot: &Snapshot, centre: &Node, opts: &Opts, today: Date) -> Gr
                 let count: usize = hidden
                     .iter()
                     .map(|(c, _)| match c.kind {
-                        Kind::Done { count, unfolded: false } => count,
+                        Kind::Done { count, .. } => count,
                         _ => 1,
                     })
                     .sum();
@@ -681,6 +678,18 @@ pub fn build(snapshot: &Snapshot, centre: &Node, opts: &Opts, today: Date) -> Gr
                     },
                     hidden.into_iter().flat_map(|(_, nodes)| nodes).collect(),
                 ));
+            }
+            // Unfolded closed items show under their fold card, all of
+            // them: they never count against the cap, so one Enter shows
+            // them and the fold card is the one thing that folds them.
+            if opts.done_unfolded
+                && let Some(at) = list.iter().position(|(c, _)| matches!(c.kind, Kind::Done { .. }))
+            {
+                let cards: Vec<(Card, Vec<Node>)> = closed
+                    .iter()
+                    .map(|n| (node_card(&ix, centre, n, column, today), vec![n.clone()]))
+                    .collect();
+                list.splice(at + 1..at + 1, cards);
             }
         }
         for (row, (mut card, nodes)) in list.into_iter().enumerate() {
@@ -1171,18 +1180,47 @@ pub mod tests {
         );
         assert_eq!(
             at(&g, -1),
-            ["i:a", "done-1", "more-1"],
-            "unfolded, they count against the cap"
+            ["i:a", "done-1", "i:old", "i:older"],
+            "unfolded, they all show: they never count against the cap"
         );
-        let full = Opts {
-            done_unfolded: true,
-            full: BTreeSet::from([-1]),
-            ..Opts::default()
-        };
-        let g = graph(&s, "x", &full);
-        assert_eq!(at(&g, -1), ["i:a", "done-1", "i:old", "i:older", "fewer-1"]);
         let older = &g.cards[g.position("i:older").unwrap()];
         assert!(matches!(&older.kind, Kind::Item { declined: true, outcome: Some(o), .. } if o == "declined"));
+
+        // The open cards alone go past the cap: they fold, the fold card
+        // with them, and opening the column shows the closed ones too.
+        let s = snap(
+            vec![
+                item("x", &["old", "older", "a", "b", "c", "d"]),
+                item("a", &[]),
+                item("b", &[]),
+                item("c", &[]),
+                item("d", &[]),
+            ],
+            vec![
+                closed("old", "shipped", &[], &[]),
+                closed("older", "declined", &[], &[]),
+            ],
+            vec![],
+        );
+        let unfolded = Opts {
+            done_unfolded: true,
+            ..Opts::default()
+        };
+        let g = graph(&s, "x", &unfolded);
+        assert_eq!(at(&g, -1), ["i:a", "i:b", "more-1"]);
+        assert!(matches!(
+            g.cards[g.position("more-1").unwrap()].kind,
+            Kind::More { count: 4, .. }
+        ));
+        let full = Opts {
+            full: BTreeSet::from([-1]),
+            ..unfolded
+        };
+        let g = graph(&s, "x", &full);
+        assert_eq!(
+            at(&g, -1),
+            ["i:a", "i:b", "i:c", "i:d", "done-1", "i:old", "i:older", "fewer-1"]
+        );
     }
 
     #[test]
