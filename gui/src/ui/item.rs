@@ -109,14 +109,13 @@ fn crumb_label(history: &[Entry], index: usize) -> String {
     if entry.graph.down != base.down {
         parts.push(format!("{} down", depth(entry.graph.down)));
     }
-    if entry.graph.done_unfolded != base.done_unfolded {
+    if entry.graph.done_open != base.done_open {
         let word = if matches!(entry.view, View::Milestone(_)) {
             "closed"
         } else {
             "done"
         };
-        let how = if entry.graph.done_unfolded { "shown" } else { "folded" };
-        parts.push(format!("{word} {how}"));
+        parts.push(format!("{word} shown"));
     }
     parts.join(" · ")
 }

@@ -54,8 +54,12 @@ pub struct Opts {
     /// level" when the roadmap grows.
     pub up: usize,
     pub down: usize,
-    /// Whether closed upstream items show one by one, not folded.
+    /// Whether every column's closed upstream items show one by one, not
+    /// folded: Show archived.
     pub done_unfolded: bool,
+    /// Columns whose closed items show one by one. The graph walks on past
+    /// them, so what they wait on shows in the next column out.
+    pub done_open: BTreeSet<i32>,
     /// Columns that show every card, past `CAP`.
     pub full: BTreeSet<i32>,
 }
@@ -66,6 +70,7 @@ impl Default for Opts {
             up: 1,
             down: 1,
             done_unfolded: false,
+            done_open: BTreeSet::new(),
             full: BTreeSet::new(),
         }
     }
@@ -230,6 +235,8 @@ impl<'a> Index<'a> {
 struct Walk<'a, 'b> {
     ix: &'b Index<'a>,
     centre: &'b Node,
+    /// Closed items shown one by one, which the walk goes on past.
+    pass: &'b HashSet<Node>,
 }
 
 impl Walk<'_, '_> {
@@ -251,16 +258,17 @@ impl Walk<'_, '_> {
             (Node::Milestone(_), _) => vec![],
             (Node::Item(_), centre) => {
                 let Some(item) = self.ix.item(node) else { return vec![] };
-                if item.archived && node != centre {
+                if item.archived && node != centre && !self.pass.contains(node) {
                     return vec![];
                 }
                 let deps = item.depends_on.iter().filter_map(|d| self.ix.node(d));
                 match centre {
                     // Around a milestone: what its due items wait on, open
                     // or due for it too; not other milestones.
+                    // Past a closed item, everything it waited on.
                     Node::Milestone(m) => deps
                         .filter(|d| match self.ix.item(d) {
-                            Some(i) => !i.archived || i.due.iter().any(|x| x == m),
+                            Some(i) => !i.archived || item.archived || i.due.iter().any(|x| x == m),
                             None => false,
                         })
                         .collect(),
@@ -407,11 +415,16 @@ fn needed_first(ix: &Index, centre: &Node, node: &Node) -> bool {
     !targets.is_empty() && !item.due.iter().any(|d| targets.contains(&d))
 }
 
-/// How many levels `centre` has on one side, all the way out: what a page
-/// that shows every level opens with.
-pub fn depth(snapshot: &Snapshot, centre: &Node, up: bool) -> usize {
+/// How many levels `centre` has on one side, all the way out, with the
+/// folds `opts` opens walked past.
+pub fn depth(snapshot: &Snapshot, centre: &Node, up: bool, opts: &Opts) -> usize {
     let ix = Index::new(snapshot);
-    let walk = Walk { ix: &ix, centre };
+    let pass = passed(&ix, centre, opts);
+    let walk = Walk {
+        ix: &ix,
+        centre,
+        pass: &pass,
+    };
     // Downstream leaves out what is upstream, as `build` does.
     let exclude: HashSet<Node> = if up {
         HashSet::new()
@@ -506,9 +519,69 @@ fn node_card(ix: &Index, centre: &Node, node: &Node, column: i32, today: Date) -
     }
 }
 
+/// The closed items the walk goes on past: those in columns whose fold is
+/// open. Walking past them can open up more, so it goes on until nothing
+/// new shows. Every level counts, so `depth` and the end cards agree with
+/// what an open fold reveals.
+fn passed(ix: &Index, centre: &Node, opts: &Opts) -> HashSet<Node> {
+    let open = |column: i32| opts.done_unfolded || opts.done_open.contains(&column);
+    let mut pass: HashSet<Node> = HashSet::new();
+    if !opts.done_unfolded && opts.done_open.is_empty() {
+        return pass;
+    }
+    loop {
+        let walk = Walk {
+            ix,
+            centre,
+            pass: &pass,
+        };
+        let up = side(&walk, true, ALL, &HashSet::new());
+        let columns = upstream_columns(ix, centre, &up, &pass);
+        let more: Vec<Node> = columns
+            .iter()
+            .filter(|(c, _)| open(**c))
+            .flat_map(|(_, nodes)| nodes)
+            .filter(|n| ix.closed(n) && *n != centre && !pass.contains(*n))
+            .cloned()
+            .collect();
+        if more.is_empty() {
+            return pass;
+        }
+        pass.extend(more);
+    }
+}
+
+/// The upstream side's columns. Around a milestone, every closed item due
+/// for it that isn't walked past folds into one card, in the leftmost
+/// column: such items have nothing upstream, so their edges still run left
+/// to right.
+fn upstream_columns(ix: &Index, centre: &Node, up: &Side, pass: &HashSet<Node>) -> HashMap<i32, Vec<Node>> {
+    let mut columns: HashMap<i32, Vec<Node>> = HashMap::new();
+    for (n, l) in &up.levels {
+        columns.entry(-(*l as i32)).or_default().push(n.clone());
+    }
+    if matches!(centre, Node::Milestone(_))
+        && let Some(&leftmost) = columns.keys().min()
+    {
+        let mut closed: Vec<Node> = Vec::new();
+        for nodes in columns.values_mut() {
+            closed.extend(nodes.extract_if(.., |n| ix.closed(n) && !pass.contains(n)));
+        }
+        columns.retain(|_, nodes| !nodes.is_empty());
+        columns.entry(leftmost).or_default().extend(closed);
+    }
+    columns
+}
+
 pub fn build(snapshot: &Snapshot, centre: &Node, opts: &Opts, today: Date) -> Graph {
     let ix = Index::new(snapshot);
-    let walk = Walk { ix: &ix, centre };
+    let open = |column: i32| opts.done_unfolded || opts.done_open.contains(&column);
+    let pass = passed(&ix, centre, opts);
+    let walk = Walk {
+        ix: &ix,
+        centre,
+        pass: &pass,
+    };
     let up = side(&walk, true, opts.up.max(1), &HashSet::new());
     // A node on both sides (a cycle) shows on the left only.
     let upstream: HashSet<Node> = up.levels.keys().cloned().collect();
@@ -516,26 +589,9 @@ pub fn build(snapshot: &Snapshot, centre: &Node, opts: &Opts, today: Date) -> Gr
 
     // Columns of nodes, ordered: open items in queue order, closed ones,
     // then milestones by date.
-    let mut columns: HashMap<i32, Vec<Node>> = HashMap::new();
-    for (n, l) in &up.levels {
-        columns.entry(-(*l as i32)).or_default().push(n.clone());
-    }
+    let mut columns = upstream_columns(&ix, centre, &up, &pass);
     for (n, l) in &down.levels {
         columns.entry(*l as i32).or_default().push(n.clone());
-    }
-    // Around a milestone, every closed item due for it folds into one card,
-    // in the leftmost column: closed items have nothing upstream, so their
-    // edges still run left to right.
-    if matches!(centre, Node::Milestone(_))
-        && let Some(&leftmost) = columns.keys().filter(|c| **c < 0).min()
-    {
-        let mut closed: Vec<Node> = Vec::new();
-        for (column, nodes) in columns.iter_mut().filter(|(c, _)| **c < 0) {
-            let _ = column;
-            closed.extend(nodes.extract_if(.., |n| ix.closed(n)));
-        }
-        columns.retain(|_, nodes| !nodes.is_empty());
-        columns.entry(leftmost).or_default().extend(closed);
     }
     let sort_key = |n: &Node| match n {
         Node::Item(id) => (
@@ -624,7 +680,7 @@ pub fn build(snapshot: &Snapshot, centre: &Node, opts: &Opts, today: Date) -> Gr
             // Where unfolded closed items go: they never count against the
             // cap, so one Enter shows them all.
             let mut closed_at = None;
-            if !closed.is_empty() && opts.done_unfolded {
+            if !closed.is_empty() && open(column) {
                 closed_at = Some(list.len());
             } else if !closed.is_empty() {
                 let count = closed.len();
@@ -1072,7 +1128,7 @@ pub mod tests {
             },
         );
         assert_eq!(all.columns(), g.columns(), "all is every level");
-        assert_eq!(depth(&s, &Node::Item("e".into()), true), 3);
+        assert_eq!(depth(&s, &Node::Item("e".into()), true, &Opts::default()), 3);
     }
 
     #[test]
@@ -1212,6 +1268,65 @@ pub mod tests {
         };
         let g = graph(&s, "x", &full);
         assert_eq!(at(&g, -1), ["i:a", "i:b", "i:c", "i:d", "i:old", "i:older", "fewer-1"]);
+    }
+
+    #[test]
+    fn an_opened_fold_walks_on_one_column_at_a_time() {
+        // x waits on old (closed), which waits on older (closed), which
+        // waits on oldest (closed) and on a (open).
+        let s = snap(
+            vec![item("x", &["old"]), item("a", &[])],
+            vec![
+                closed("old", "shipped", &["older"], &[]),
+                closed("older", "shipped", &["oldest", "a"], &[]),
+                closed("oldest", "shipped", &[], &[]),
+            ],
+            vec![],
+        );
+        let all = Opts {
+            up: ALL,
+            ..Opts::default()
+        };
+        let g = graph(&s, "x", &all);
+        assert_eq!(at(&g, -1), ["done-1"]);
+        assert!(at(&g, -2).is_empty(), "nothing past a folded card");
+
+        let one = Opts {
+            done_open: BTreeSet::from([-1]),
+            ..all.clone()
+        };
+        let g = graph(&s, "x", &one);
+        assert_eq!(at(&g, -1), ["i:old"]);
+        assert_eq!(at(&g, -2), ["done-2"], "what it waited on, folded in turn");
+        assert!(at(&g, -3).is_empty());
+
+        let two = Opts {
+            done_open: BTreeSet::from([-1, -2]),
+            ..all.clone()
+        };
+        let g = graph(&s, "x", &two);
+        assert_eq!(at(&g, -2), ["i:older"]);
+        assert_eq!(at(&g, -3), ["i:a", "done-3"]);
+        assert!(g.edges.iter().all(|e| g.cards[e.from].column < g.cards[e.to].column));
+
+        // At one level, what is past it is under the end card.
+        let g = graph(
+            &s,
+            "x",
+            &Opts {
+                done_open: BTreeSet::from([-1]),
+                ..Opts::default()
+            },
+        );
+        let further = &g.cards[g.position("further-up").unwrap()];
+        assert_eq!(
+            further.kind,
+            Kind::Further {
+                up: true,
+                levels: 1,
+                detail: "1 done".into()
+            }
+        );
     }
 
     #[test]
@@ -1391,7 +1506,7 @@ pub mod tests {
             vec![milestone("v1", "2099-01-01", false, &["a", "b", "old", "older"], &[])],
         );
         let centre = Node::Milestone("v1".into());
-        let up = depth(&s, &centre, true);
+        let up = depth(&s, &centre, true, &Opts::default());
         assert_eq!(up, 3, "b ← a ← older");
         let g = build(&s, &centre, &Opts { up, ..Opts::default() }, today());
         let folds: Vec<&Card> = g.cards.iter().filter(|c| c.key.starts_with("done")).collect();
@@ -1412,7 +1527,7 @@ pub mod tests {
             vec![milestone("v1", "2099-01-01", false, &["a", "b"], &["w"])],
         );
         let centre = Node::Milestone("v1".into());
-        let up = depth(&s, &centre, true);
+        let up = depth(&s, &centre, true, &Opts::default());
         let g = build(&s, &centre, &Opts { up, ..Opts::default() }, today());
         let headings: Vec<(i32, i32, &str)> = g.headings.iter().map(|h| (h.from, h.to, h.text.as_str())).collect();
         assert_eq!(
@@ -1483,7 +1598,7 @@ pub mod tests {
         let s = crate::cli::export(&cli, &gui.join("../roadmap"), crate::cli::TIMEOUT).unwrap();
         if s.milestones.iter().any(|m| m.id == "gui-preview") {
             let centre = Node::Milestone("gui-preview".into());
-            let up = depth(&s, &centre, true);
+            let up = depth(&s, &centre, true, &Opts::default());
             let g = build(&s, &centre, &Opts { up, ..Opts::default() }, today());
             let folds = g.cards.iter().filter(|c| c.key.starts_with("done")).count();
             assert!(folds <= 1, "one closed fold around a milestone");

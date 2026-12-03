@@ -393,7 +393,7 @@ fn draw_card(
         let mut focus = Some(card.key.clone());
         let msg = match &card.kind {
             Kind::Item { .. } | Kind::Milestone(_) if index != g.centre => card.node.clone().map(Msg::Visit),
-            Kind::Done { .. } => Some(Msg::ToggleDone),
+            Kind::Done { .. } => Some(Msg::ToggleDone(card.column)),
             Kind::More { first, .. } => {
                 focus = Some(first.clone());
                 Some(Msg::ShowColumn(card.column))
@@ -875,6 +875,45 @@ pub mod tests {
         assert_eq!(h.state().0.view, View::Item("x".into()));
         h.run();
         assert!(focused(&h).contains("4 done"), "with the focus on the fold card");
+    }
+
+    #[test]
+    fn two_folds_open_in_turn_and_one_back_folds_both() {
+        use crate::queue::tests::closed;
+        let snapshot = snap(
+            vec![open("x", "now", 1, &["s1"])],
+            vec![
+                closed("s1", "shipped", &["s0"], &["x"]),
+                closed("s0", "shipped", &[], &["s1"]),
+            ],
+            vec![],
+        );
+        let mut h = window_with(snapshot, "x", [1400.0, 900.0]);
+        let enter_on = |h: &mut Harness<'static, (State, UiState)>, label: &str| {
+            h.get_by_label_contains(label).focus();
+            h.run();
+            press(h, Key::Enter);
+            h.run();
+        };
+        press(&mut h, Key::Enter);
+        enter_on(&mut h, "1 done. Enter shows them");
+        assert!(h.query_by_label_contains(", s1,").is_some());
+        // What s1 waited on is a level further: the end card says so.
+        enter_on(&mut h, "1 more level up: 1 done");
+        enter_on(&mut h, "1 done. Enter shows them");
+        assert!(
+            h.query_by_label_contains(", s0,").is_some(),
+            "the next fold opened in turn"
+        );
+        assert_eq!(h.state().0.history.len(), 3, "all in one step");
+        press(&mut h, Key::Escape);
+        h.run();
+        let state = &h.state().0;
+        assert_eq!(state.view, View::Item("x".into()));
+        assert!(
+            state.graph.done_open.is_empty() && state.graph.up == 1,
+            "one Back, the default"
+        );
     }
 
     #[test]
