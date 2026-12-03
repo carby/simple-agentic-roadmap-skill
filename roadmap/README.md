@@ -46,7 +46,6 @@ flowchart LR
     i_gui_old_cli["6 · Name a CLI too old for the GUI, and…"]
     i_agent_behaviour_evals["7 · Evals for how an agent uses the skill…"]
     i_drop_mermaid["8 · Drop the Mermaid chart from the index"]
-    i_gui_graph_expand["9 · Rethink how the item page's graph…"]
   end
   subgraph b_next ["Next"]
     i_openspec_command_parity["1 · Survey OpenSpec's CLI commands for…"]
@@ -66,20 +65,18 @@ flowchart LR
   m_gui_polish{{"GUI polish (2027-03-31)"}}
   i_gui_windows_polish --> m_gui_polish
   i_gui_old_cli --> m_gui_edit
-  i_gui_graph_expand --> m_gui_polish
   classDef ready stroke-width: 3px
-  class i_gui_windows_polish,i_gui_old_cli,i_agent_behaviour_evals,i_drop_mermaid,i_gui_graph_expand,i_openspec_command_parity,i_explore_command,i_help_without_command,i_handoff_override,i_check_missing_dir,i_gui_font ready
+  class i_gui_windows_polish,i_gui_old_cli,i_agent_behaviour_evals,i_drop_mermaid,i_openspec_command_parity,i_explore_command,i_help_without_command,i_handoff_override,i_check_missing_dir,i_gui_font ready
   classDef later stroke-dasharray: 5 5
   class i_epics,i_standalone_binary,i_reach_command later
 ```
 
-### Now (5)
+### Now (4)
 
 5. [Windows polish for the GUI: no console window, no leftover processes](items/gui-windows-polish.md) — filed 2026-12-01<br>  **Due for:** GUI polish (2027-03-31)
 6. [Name a CLI too old for the GUI, and the copy that ran](items/gui-old-cli.md) — filed 2026-12-02<br>  **Due for:** GUI editing: change the roadmap from the GUI (2027-02-28)<br>  **Depends on:** [A versioned JSON read interface a GUI can drive](archive/gui-read-interface.md) (shipped)
 7. [Evals for how an agent uses the skill, not just for the script](items/agent-behaviour-evals.md) — filed 2026-09-25
 8. [Drop the Mermaid chart from the index](items/drop-mermaid.md) — filed 2026-11-12<br>  **Depends on:** [A versioned JSON read interface a GUI can drive](archive/gui-read-interface.md) (shipped), GUI preview: the read-only view (2026-12-31, reached 2026-12-02)
-9. [Rethink how the item page's graph expands and reaches further levels](items/gui-graph-expand.md) — filed 2026-12-02<br>  **Due for:** GUI polish (2027-03-31)
 
 ### Next (6)
 
