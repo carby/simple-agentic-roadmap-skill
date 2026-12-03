@@ -166,6 +166,14 @@ pub fn run(cli: &Cli, args: &[&str], stdin: Option<&str>, cwd: &Path, timeout: D
         use std::os::unix::process::CommandExt;
         cmd.process_group(0);
     }
+    #[cfg(windows)]
+    {
+        // The GUI has no console, so each console program it starts (node,
+        // npx.cmd, roadmap.cmd) would open a window of its own.
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
     let mut child = spawn(&mut cmd).map_err(|e| Problem::Missing {
         tried: vec![format!("{command}: {e}")],
     })?;
