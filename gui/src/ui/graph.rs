@@ -276,7 +276,7 @@ fn legend(ui: &mut egui::Ui) {
         "Left: what it waits on. Right: what waits on it, and the milestones it is due for.",
         "A filled dot is ready, a hollow one waiting, a dashed card is in Later, ⊘ is blocked on a question.",
         "A tinted card is needed first: not due for the milestone, but something due for it waits on it.",
-        "◆ a milestone, √ one that was reached. √ n done folds the closed items; Enter unfolds them.",
+        "◆ a milestone, √ one that was reached. √ n done folds the closed items; Enter shows them, Back folds them again.",
         "Enter opens a card. On an end card it shows every level that way; Back returns. [ ] add a level, { } take one away. G collapses the graph.",
     ] {
         ui.label(RichText::new(line).color(palette::MUTED));
@@ -342,7 +342,8 @@ fn draw_card(
     let id = ui.scope_id().with(("graph-card", &card.key));
     let response = ui.interact(rect, id, Sense::click());
     response.widget_info(|| WidgetInfo::labeled(egui::Role::Button, true, &card.label));
-    if view.graph_focus.as_deref() == Some(card.key.as_str()) {
+    let wanted = view.graph_focus.as_deref();
+    if wanted == Some(card.key.as_str()) || (wanted == Some("done") && matches!(card.kind, Kind::Done { .. })) {
         response.request_focus();
         view.graph_focus = None;
     }
@@ -569,7 +570,7 @@ fn paint_card(p: &Painter, card: &Card, rect: Rect, is_centre: bool, milestone_c
             };
             put(p, line(p, &when, mono(11.0), colour, inner), x, rect.bottom() - 12.0);
         }
-        Kind::Done { count, unfolded } => {
+        Kind::Done { count } => {
             soft(p);
             let word = if milestone_centre { "closed" } else { "done" };
             put(
@@ -584,12 +585,12 @@ fn paint_card(p: &Painter, card: &Card, rect: Rect, is_centre: bool, milestone_c
                 x,
                 top + 22.0,
             );
-            let hint = if *unfolded {
-                "Enter folds them"
-            } else {
-                "Enter shows them"
-            };
-            put(p, line(p, hint, body(11.5), palette::FAINT, inner), x, top + 42.0);
+            put(
+                p,
+                line(p, "Enter shows them", body(11.5), palette::FAINT, inner),
+                x,
+                top + 42.0,
+            );
         }
         Kind::More { count, .. } => {
             soft(p);
@@ -854,7 +855,8 @@ pub mod tests {
         );
         let mut h = window_with(snapshot, "x", [1400.0, 900.0]);
         press(&mut h, Key::Enter);
-        h.get_by_label_contains("4 done. Enter shows them").focus();
+        h.get_by_label_contains("4 done. Enter shows them; Back folds them")
+            .focus();
         h.run();
         press(&mut h, Key::Enter);
         h.run();
@@ -866,7 +868,13 @@ pub mod tests {
         }
         assert!(h.query_by_label_contains("more in this level").is_none());
         assert!(h.query_by_label_contains("Show fewer").is_none());
-        h.get_by_label_contains("4 done, shown. Enter folds them");
+        assert!(h.query_by_label_contains("4 done").is_none(), "the fold card gives way");
+        h.get_by_label("x · done shown");
+        press(&mut h, Key::Escape);
+        assert!(h.query_by_label_contains(", s1,").is_none(), "Back folds them");
+        assert_eq!(h.state().0.view, View::Item("x".into()));
+        h.run();
+        assert!(focused(&h).contains("4 done"), "with the focus on the fold card");
     }
 
     #[test]

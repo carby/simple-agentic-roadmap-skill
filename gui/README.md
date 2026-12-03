@@ -256,10 +256,12 @@ first, and what waits on it.
 - **At most three cards a column,** then "+n more in this level"; Enter on
   it opens the column, with the focus on the first card it hid, and "− show
   fewer" at the column's foot folds it again. Closed upstream items fold
-  into one "√ n done" card; Enter on it shows them all, since they never
-  count against the three, and Enter again folds them. Show archived
-  unfolds it by default. Folds
-  never add a history step, and a change of levels folds every column.
+  into one "√ n done" card. Enter on it shows them all in its place, since
+  they never count against the three, as a step in the history: Back folds
+  them again, with the focus on the card, and the breadcrumb reads "x ·
+  done shown" meanwhile. Show archived unfolds them by default. Opening
+  a column never adds a history step, and a change of levels folds every
+  column.
 - **The centre stays where it is.** Levels past the window's edge scroll
   sideways. Where a column is cut off, even partly, the edge fades, with a
   ‹ or › chip that scrolls a window's width that way: the mouse's way
@@ -497,7 +499,8 @@ Drawing is checked by hand, before a release and after changing `ui/`:
     returns to one level, Alt+→ opens them again. With the keyboard, Enter
     on the end card focuses the first new card, and Esc lands back on the
     end card. "+n more" opens a column and "− show fewer" folds it, with
-    no history step. A milestone page opens on every level, with no end
+    no history step. One click on "√ n done" shows every closed item in
+    its place, and Alt+← folds them again. A milestone page opens on every level, with no end
     card on the left.
 
 Under WSL, inotify gets no events for files under `/mnt/c`, so the
