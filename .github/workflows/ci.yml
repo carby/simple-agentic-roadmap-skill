@@ -83,9 +83,9 @@ jobs:
 
   # The gate on the other platforms: the GUI's tests on macOS and Windows,
   # building only what they need. The gui job covers Linux. Without
-  # ROADMAP_CLI the real-CLI test skips itself. On Windows the tests that
-  # spawn a CLI are gated out (their fake CLIs are shell scripts), so only
-  # the platform-neutral ones run there. The cache is saved from master only.
+  # ROADMAP_CLI the real-CLI test skips itself. On Windows the shell-script
+  # fake CLIs are gated out, and .cmd fakes run instead, with the runner's
+  # node. The cache is saved from master only.
   gui-platforms:
     strategy:
       fail-fast: false

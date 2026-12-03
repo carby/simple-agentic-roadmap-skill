@@ -63,9 +63,11 @@ What each platform needs:
   at first: run `xattr -d com.apple.quarantine roadmap-gui`, or open it once
   and allow it in System Settings › Privacy & Security › Open Anyway.
 - **Windows:** x86_64. The binary is unsigned, so SmartScreen warns: More
-  info › Run anyway. Known issues, for the roadmap's `gui-windows-polish`:
-  a console window opens beside the GUI, and a `node` the GUI started
-  through `npx` can outlive a timeout.
+  info › Run anyway. It is a GUI program, so no console window opens with
+  it. Run from a terminal, `--help` and `--version` print there, but after
+  the prompt has come back, since a terminal doesn't wait for a GUI
+  program. `--cli` takes Windows paths as they are:
+  `--cli "C:\Program Files\nodejs\node.exe" cli\bin\roadmap.js`.
 
 ## Building and running
 
@@ -418,9 +420,10 @@ ROADMAP_CLI="node $PWD/../cli/bin/roadmap.js" cargo test    # as CI runs it
 ```
 
 Run these before you push. CI runs all of them on Linux, on every push and
-pull request. It also runs the tests on macOS and Windows, with no real CLI. On Windows the tests that run a CLI are left
-out, because their fake CLIs are shell scripts, so nothing there tests
-running the CLI.
+pull request. It also runs the tests on macOS and Windows, with no real CLI.
+Windows has fake CLIs of its own, as `.cmd` shims like the ones npm
+installs: one found on PATH and given awkward arguments, one reading
+stdin, and one whose `node` a timeout has to end.
 
 The tests need no window. They cover:
 - finding the roadmap;
@@ -511,6 +514,13 @@ Drawing is checked by hand, before a release and after changing `ui/`:
     fold, which opens in turn); one Alt+← folds it all again. A milestone
     page opens on every level, with no end card on the left. In a narrow
     window the breadcrumb never runs under "Queue (n of m)".
+12. **Windows,** with the Windows build and a repo with the CLI installed
+    through npm: a double-click opens the GUI with no console window, and
+    no window flashes up on F5. In cmd and in PowerShell, `roadmap-gui
+    --help` and `--version` print, and `roadmap-gui --version > v.txt`
+    writes the file. With `--cli "cmd /c node -e setTimeout(()=>{},90000)"`
+    the load times out after 30 s, and Task Manager shows no `node.exe` the
+    GUI started; nor does closing the GUI while it waits.
 
 Under WSL, inotify gets no events for files under `/mnt/c`, so the
 changed-on-disk banner works only for repos on the Linux file system.
