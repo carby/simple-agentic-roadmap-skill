@@ -54,9 +54,9 @@ pub struct Cli {
 pub fn resolve(env: &Env) -> Result<Cli, Vec<String>> {
     let find = |name: &str| which::which_in(name, env.path.clone(), &env.cwd).ok();
     if let Some(text) = &env.cli_override {
-        let words = shell_words::split(text).map_err(|e| vec![format!("--cli {text:?}: {e}")])?;
+        let words = split_cli(text, cfg!(windows)).map_err(|e| vec![format!("--cli {text:?}: {e}")])?;
         let (first, rest) = words.split_first().ok_or_else(|| vec!["--cli is empty".to_string()])?;
-        let program = if first.contains('/') {
+        let program = if is_path(first, cfg!(windows)) {
             PathBuf::from(first)
         } else {
             find(first).unwrap_or_else(|| first.into())
@@ -85,6 +85,41 @@ pub fn resolve(env: &Env) -> Result<Cli, Vec<String>> {
         "roadmap on PATH".into(),
         "npx on PATH, to run npx --no -- roadmap".into(),
     ])
+}
+
+/// `--cli`'s words. Shell rules, except on Windows, where a backslash is a
+/// path separator and not an escape: `"C:\Program Files\nodejs\node.exe"
+/// cli\bin\roadmap.js` is two words, quotes grouping and dropped.
+fn split_cli(text: &str, windows: bool) -> Result<Vec<String>, String> {
+    if !windows {
+        return shell_words::split(text).map_err(|e| e.to_string());
+    }
+    let mut words = Vec::new();
+    let mut word: Option<String> = None;
+    let mut quote: Option<char> = None;
+    for c in text.chars() {
+        match (quote, c) {
+            (Some(q), c) if c == q => quote = None,
+            (Some(_), c) => word.get_or_insert_default().push(c),
+            (None, '"' | '\'') => {
+                quote = Some(c);
+                word.get_or_insert_default();
+            }
+            (None, c) if c.is_whitespace() => words.extend(word.take()),
+            (None, c) => word.get_or_insert_default().push(c),
+        }
+    }
+    if quote.is_some() {
+        return Err("missing closing quote".into());
+    }
+    words.extend(word);
+    Ok(words)
+}
+
+/// Whether `--cli`'s program is a path to run as it is, not a name to find
+/// on PATH.
+fn is_path(program: &str, windows: bool) -> bool {
+    program.contains('/') || windows && (program.contains('\\') || program.as_bytes().get(1) == Some(&b':'))
 }
 
 /// What a command printed, kept word for word.
@@ -431,6 +466,129 @@ pub fn write(
     }
 }
 
+/// What runs on every platform: `--cli`'s words and paths.
+#[cfg(test)]
+mod portable_tests {
+    use super::*;
+
+    #[test]
+    fn on_windows_a_backslash_is_part_of_a_path() {
+        let words = split_cli(r#""C:\Program Files\nodejs\node.exe" cli\bin\roadmap.js --x"#, true).unwrap();
+        assert_eq!(
+            words,
+            [r"C:\Program Files\nodejs\node.exe", r"cli\bin\roadmap.js", "--x"]
+        );
+        assert_eq!(split_cli("node 'a b'  \"\"", true).unwrap(), ["node", "a b", ""]);
+        assert!(split_cli("node \"open", true).is_err());
+        // Elsewhere, shell rules.
+        assert_eq!(split_cli(r"a\ b c", false).unwrap(), ["a b", "c"]);
+    }
+
+    #[test]
+    fn a_path_is_run_as_it_is_and_a_name_is_looked_up() {
+        assert!(is_path("./bin/roadmap", false));
+        assert!(!is_path("node", false));
+        assert!(!is_path(r"bin\roadmap", false), "a backslash is no separator on Unix");
+        assert!(is_path(r"bin\roadmap.cmd", true));
+        assert!(is_path(r"C:node.exe", true));
+        assert!(is_path("C:/tools/node.exe", true));
+        assert!(!is_path("node", true));
+    }
+}
+
+/// Fake CLIs as `.cmd` files, run by Windows CI: the shims npm installs are
+/// `.cmd` files too. Each test needs `node` on PATH, as the runners have.
+#[cfg(all(test, windows))]
+mod windows_tests {
+    use super::*;
+    use std::fs;
+
+    fn fake(dir: &Path, name: &str, body: &str) -> PathBuf {
+        let path = dir.join(name);
+        fs::write(&path, format!("@echo off\r\n{}\r\n", body.replace('\n', "\r\n"))).unwrap();
+        path
+    }
+
+    fn cli(program: PathBuf) -> Cli {
+        Cli {
+            label: program.display().to_string(),
+            program,
+            args: vec![],
+        }
+    }
+
+    #[test]
+    fn a_cmd_shim_found_on_path_gets_its_arguments_word_for_word() {
+        let tmp = tempfile::tempdir().unwrap();
+        let bin = tmp.path().join("bin");
+        fs::create_dir(&bin).unwrap();
+        // The shape of npm's shim: node on a script beside it, with %*.
+        fs::write(
+            bin.join("args.js"),
+            "console.log(JSON.stringify(process.argv.slice(2)))",
+        )
+        .unwrap();
+        fake(&bin, "roadmap.cmd", r#"node "%~dp0\args.js" %*"#);
+        let env = Env {
+            cli_override: None,
+            path: Some(bin.clone().into_os_string()),
+            cwd: tmp.path().into(),
+        };
+        let found = resolve(&env).unwrap();
+        assert_eq!(found.label, "roadmap");
+        let args = ["split", "a b", r#"say "hi""#, "100%", "this & that", "a^b", "#54"];
+        let raw = run(&found, &args, None, tmp.path(), TIMEOUT).unwrap();
+        assert_eq!(raw.status, Some(0), "{raw:?}");
+        let got: Vec<String> = serde_json::from_str(raw.stdout.trim()).unwrap();
+        assert_eq!(got, args);
+    }
+
+    #[test]
+    fn stdin_reaches_a_cmd_shim() {
+        let tmp = tempfile::tempdir().unwrap();
+        fs::write(
+            tmp.path().join("echo.js"),
+            "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>console.log(JSON.stringify(s)))",
+        )
+        .unwrap();
+        let program = fake(tmp.path(), "roadmap.cmd", r#"node "%~dp0\echo.js""#);
+        let raw = run(&cli(program), &[], Some("a note\non two lines"), tmp.path(), TIMEOUT).unwrap();
+        let got: String = serde_json::from_str(raw.stdout.trim()).unwrap();
+        assert_eq!(got, "a note\non two lines");
+    }
+
+    #[test]
+    fn a_timeout_ends_the_node_a_cmd_shim_started() {
+        let tmp = tempfile::tempdir().unwrap();
+        let marker = tmp.path().join("late");
+        // node writes the marker after 3 s; the run times out after 1 s.
+        fs::write(
+            tmp.path().join("late.js"),
+            "setTimeout(()=>require('fs').writeFileSync(process.argv[2],'x'),3000)",
+        )
+        .unwrap();
+        let program = fake(tmp.path(), "roadmap.cmd", r#"node "%~dp0\late.js" %1"#);
+        let raw = run(
+            &cli(program),
+            &[&marker.display().to_string()],
+            None,
+            tmp.path(),
+            Duration::from_secs(1),
+        )
+        .unwrap();
+        assert!(raw.timed_out);
+        std::thread::sleep(Duration::from_secs(4));
+        assert!(!marker.exists(), "node outlived the timeout");
+    }
+
+    #[test]
+    fn a_missing_program_is_missing() {
+        let tmp = tempfile::tempdir().unwrap();
+        let problem = run(&cli(tmp.path().join("nope.exe")), &[], None, tmp.path(), TIMEOUT).unwrap_err();
+        assert!(matches!(problem, Problem::Missing { tried } if tried[0].contains("nope")));
+    }
+}
+
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
@@ -554,6 +712,25 @@ mod tests {
             document(raw, Duration::from_secs(1)),
             Err(Problem::TimedOut { .. })
         ));
+    }
+
+    #[test]
+    fn a_timeout_ends_what_the_cli_started() {
+        let tmp = tempfile::tempdir().unwrap();
+        let marker = tmp.path().join("late");
+        // A grandchild writes the marker after 3 s; the run times out after 1 s.
+        let program = fake(tmp.path(), "roadmap", "(sleep 3; touch \"$1\") &\nwait");
+        let raw = run(
+            &cli(program),
+            &[&marker.display().to_string()],
+            None,
+            tmp.path(),
+            Duration::from_secs(1),
+        )
+        .unwrap();
+        assert!(raw.timed_out);
+        std::thread::sleep(Duration::from_secs(4));
+        assert!(!marker.exists(), "the grandchild outlived the timeout");
     }
 
     #[test]
