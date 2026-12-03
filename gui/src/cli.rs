@@ -144,7 +144,7 @@ pub struct RefusalProblem {
 /// Run `cli args...` in `cwd`, writing `stdin` to it when given (else stdin
 /// is null, so nothing can prompt). stdout
 /// and stderr are read on their own threads so a big answer can't fill a
-/// pipe; and after `timeout` the whole process group is killed, since `npx`
+/// pipe; and after `timeout` the whole process tree is killed (see `Tree`), since `npx`
 /// or a shell leaves children behind. The readers are then not waited for,
 /// because a grandchild may still hold the pipes.
 pub fn run(cli: &Cli, args: &[&str], stdin: Option<&str>, cwd: &Path, timeout: Duration) -> Result<RawOutput, Problem> {
@@ -177,6 +177,8 @@ pub fn run(cli: &Cli, args: &[&str], stdin: Option<&str>, cwd: &Path, timeout: D
     let mut child = spawn(&mut cmd).map_err(|e| Problem::Missing {
         tried: vec![format!("{command}: {e}")],
     })?;
+    // Held until the run is over: on Windows, closing it ends what is left.
+    let tree = Tree::of(&child);
     if let (Some(text), Some(mut pipe)) = (stdin, child.stdin.take()) {
         // From a thread, so a CLI that never reads can't block us; dropping
         // the pipe closes it, which ends the CLI's read.
@@ -194,7 +196,7 @@ pub fn run(cli: &Cli, args: &[&str], stdin: Option<&str>, cwd: &Path, timeout: D
     let (status, timed_out, grace) = match waited {
         Some(status) => (status.code(), false, Duration::from_secs(5)),
         None => {
-            kill_group(&mut child);
+            tree.kill(&mut child);
             let _ = child.wait();
             (None, true, Duration::from_millis(200))
         }
@@ -239,16 +241,104 @@ fn reader(pipe: Option<impl Read + Send + 'static>) -> mpsc::Receiver<String> {
     rx
 }
 
-fn kill_group(child: &mut std::process::Child) {
-    #[cfg(unix)]
-    {
-        // The child leads its own group (process_group(0)), so -pid is the group.
-        // SAFETY: kill() has no memory effects; a stale pid is at worst ESRCH.
-        unsafe {
-            libc::kill(-(child.id() as i32), libc::SIGKILL);
+/// A CLI run and everything it starts, so a timeout ends all of it: `npx`
+/// or a `.cmd` shim leaves `node` behind when only the direct child dies.
+/// On Unix that is the child's process group; on Windows a job object,
+/// set to end its processes when its last handle closes, so they also end
+/// when the GUI exits mid-run.
+struct Tree {
+    #[cfg(windows)]
+    job: Option<job::Job>,
+}
+
+impl Tree {
+    #[cfg_attr(not(windows), allow(unused_variables))]
+    fn of(child: &std::process::Child) -> Tree {
+        Tree {
+            #[cfg(windows)]
+            job: job::Job::of(child),
         }
     }
-    let _ = child.kill();
+
+    fn kill(&self, child: &mut std::process::Child) {
+        #[cfg(unix)]
+        {
+            // The child leads its own group (process_group(0)), so -pid is the group.
+            // SAFETY: kill() has no memory effects; a stale pid is at worst ESRCH.
+            unsafe {
+                libc::kill(-(child.id() as i32), libc::SIGKILL);
+            }
+        }
+        #[cfg(windows)]
+        if let Some(job) = &self.job {
+            job.kill();
+        }
+        let _ = child.kill();
+    }
+}
+
+#[cfg(windows)]
+mod job {
+    use std::os::windows::io::AsRawHandle;
+
+    use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
+    use windows_sys::Win32::System::JobObjects::{
+        AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+        JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation, SetInformationJobObject,
+        TerminateJobObject,
+    };
+
+    /// A job holding one CLI run. A process the child starts joins it, so
+    /// ending the job ends the tree. The child is assigned just after it
+    /// starts, before a shim has had time to start `node`.
+    pub struct Job(HANDLE);
+
+    impl Job {
+        pub fn of(child: &std::process::Child) -> Option<Job> {
+            // SAFETY: Win32 calls on a job this function creates and owns,
+            // and on the child's process handle, which outlives the call;
+            // `info` is a zeroed plain-data struct of the size passed.
+            unsafe {
+                let handle = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+                if handle.is_null() {
+                    return None;
+                }
+                let job = Job(handle);
+                let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
+                info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+                let set = SetInformationJobObject(
+                    job.0,
+                    JobObjectExtendedLimitInformation,
+                    &info as *const _ as *const core::ffi::c_void,
+                    std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+                );
+                if set == 0 || AssignProcessToJobObject(job.0, child.as_raw_handle() as HANDLE) == 0 {
+                    return None;
+                }
+                Some(job)
+            }
+        }
+
+        pub fn kill(&self) {
+            // SAFETY: the job handle is open until drop.
+            unsafe {
+                TerminateJobObject(self.0, 1);
+            }
+        }
+    }
+
+    impl Drop for Job {
+        fn drop(&mut self) {
+            // SAFETY: closing the handle this Job owns, once. Being the
+            // last handle, it ends whatever the run left running.
+            unsafe {
+                CloseHandle(self.0);
+            }
+        }
+    }
+
+    // SAFETY: a job handle can be used from any thread.
+    unsafe impl Send for Job {}
 }
 
 /// The envelope every `--json` answer has, from stdout alone: `Ok` with the
