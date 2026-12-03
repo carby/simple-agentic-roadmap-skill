@@ -352,12 +352,12 @@ pub fn draw(ui: &mut egui::Ui, state: &State, view: &mut UiState, cx: &Context) 
             Action::Msg(Msg::Back | Msg::Escape) if state.history[state.at].expanded && !state.raw_frontmatter => {
                 let base = &state.history[state.at - 1].graph;
                 let more = state.graph.full.difference(&base.full).next();
-                view.graph_focus = Some(if let Some(column) = more {
-                    format!("more{column}")
-                } else if state.graph.up != base.up {
+                view.graph_focus = Some(if state.graph.up != base.up {
                     "further-up".into()
                 } else if state.graph.down != base.down {
                     "further-down".into()
+                } else if let Some(column) = more {
+                    format!("more{column}")
                 } else {
                     // The first fold card, by its key's prefix.
                     "done".into()

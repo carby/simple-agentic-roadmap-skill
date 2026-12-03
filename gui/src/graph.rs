@@ -790,6 +790,30 @@ pub fn build(snapshot: &Snapshot, centre: &Node, opts: &Opts, today: Date) -> Gr
             }
         }
     }
+    // An end card continues the cards that lead past it: an edge from each
+    // card whose node goes on into what it holds, grey like a closed one.
+    for (end, up) in [("further-up", true), ("further-down", false)] {
+        let Some(e) = cards.iter().position(|c| c.key == end) else {
+            continue;
+        };
+        for (node, &c) in &card_of {
+            // Its own side of the graph only, and nothing a cycle put on
+            // the other side.
+            let side_ok = if up { cards[c].column <= 0 } else { cards[c].column >= 0 };
+            let hidden = |n: &Node| !card_of.contains_key(n) && (up || !upstream.contains(n));
+            if !side_ok || !walk.next(node, up).iter().any(hidden) {
+                continue;
+            }
+            let (from, to) = if up { (e, c) } else { (c, e) };
+            if !edges.iter().any(|x| x.from == from && x.to == to) {
+                edges.push(Edge {
+                    from,
+                    to,
+                    kind: EdgeKind::Done,
+                });
+            }
+        }
+    }
     edges.sort_by_key(|e| (e.from, e.to));
 
     let centre_index = cards.iter().position(|c| c.column == 0).unwrap_or(0);
@@ -1329,6 +1353,41 @@ pub mod tests {
             },
         );
         assert_eq!(at(&g, -3), ["i:a", "done-3"], "and so on, a column per fold");
+    }
+
+    #[test]
+    fn an_end_card_is_joined_to_the_cards_that_lead_past_it() {
+        // x ← y ← z down; a ← b ← x up; y has three siblings past the cap.
+        let s = snap(
+            vec![
+                item("a", &[]),
+                item("b", &["a"]),
+                item("x", &["b"]),
+                item("y", &["x"]),
+                item("z", &["y"]),
+                item("p", &["x"]),
+                item("q", &["x"]),
+                item("r", &["x"]),
+            ],
+            vec![],
+            vec![],
+        );
+        let g = graph(&s, "x", &Opts::default());
+        let ix = |k: &str| g.position(k).unwrap();
+        let joined = |from: usize, to: usize| g.edges.iter().any(|e| e.from == from && e.to == to);
+        assert!(joined(ix("further-up"), ix("i:b")), "b waits on what is past it");
+        // y sorts after p and q? Whichever card holds y leads on.
+        let y_card = if g.position("i:y").is_some() {
+            ix("i:y")
+        } else {
+            ix("more1")
+        };
+        assert!(joined(y_card, ix("further-down")));
+        assert!(
+            !joined(ix("i:p"), ix("further-down")),
+            "p leads nowhere further, so no edge from it"
+        );
+        assert!(g.edges.iter().all(|e| g.cards[e.from].column < g.cards[e.to].column));
     }
 
     #[test]

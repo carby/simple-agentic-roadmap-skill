@@ -244,7 +244,8 @@ first, and what waits on it.
   their date has passed.
 - **One level each way.** An end card says what is cut off beyond it: how
   many more levels, and what they hold, counting each item once ("← 2 more
-  levels", "2 open · 1 ◇"). Enter on one opens every level that way, as a
+  levels", "2 open · 1 ◇"). A grey edge joins it to each card that leads
+  on into it. Enter on one opens every level that way, as a
   step in the history: Back (Alt+←) or Esc returns to one level, with the
   focus on the end card, and Forward opens them again. The new levels
   open where the end card was. `[` `]` add a level and `{` `}` take one
@@ -265,8 +266,8 @@ first, and what waits on it.
   opens a column at a time.
 - **One step in the history** holds every way of opening the graph: levels,
   "+n more" and "√ n done". One Back folds it all to the page's default,
-  with the focus on the card that opened it, and Forward opens it again. A
-  change of levels folds the "+n more" columns. Show archived unfolds the
+  with the focus on the card that opened it, and Forward opens it again.
+  What is open stays open when more levels open. Show archived unfolds the
   closed items by default.
 - **The centre stays where it is.** Levels past the window's edge scroll
   sideways. Where a column is cut off, even partly, the edge fades, with a
