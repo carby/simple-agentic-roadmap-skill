@@ -267,8 +267,7 @@ export function mustFollow(
 /** Whether an open item can be picked up, and if not, what holds it:
  * `ready` when it is not in Later and waits on no open item and no unreached
  * milestone; `later` for Later; `waiting` otherwise; null for an item whose
- * bucket is invalid, which `bucket` reports. The index's chart marks ready
- * items with this, and `export` reports it, so the two always agree. The
+ * bucket is invalid, which `bucket` reports. `export` reports it. The
  * items a milestone orders first (`dueBefore`) don't count: they only exist
  * when a milestone is pending, which already makes the item wait. */
 export type Waits = { state: "ready" | "waiting" | "later" | null; items: string[]; milestones: string[] };

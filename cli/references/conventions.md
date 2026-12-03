@@ -78,8 +78,8 @@ beta = { title = "Public beta", date = 2026-12-01, reached = 2026-12-03 }
 
 A reached milestone is satisfied, like a shipped item. It stays in the
 `depends_on` of the items that waited on it, as history: never drop those
-entries. It orders nothing any more, the README index notes when it was
-reached, and the chart leaves it out. No open item may still be due for it.
+entries. It orders nothing any more, and the README index notes when it was
+reached. No open item may still be due for it.
 `reached` may fall before or after `date`, since a release can ship early.
 If a milestone slipped instead, re-date it, or re-target the open items due
 for it. Reaching a later milestone doesn't release the items due for an

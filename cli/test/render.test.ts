@@ -3,16 +3,15 @@
 
 import assert from "node:assert/strict";
 import { join } from "node:path";
-import { describe, test } from "node:test";
+import { test } from "node:test";
 import { check } from "../src/commands.ts";
 import { DONE_BEGIN, DONE_END, INDEX_BEGIN, INDEX_END, load, openRoadmap, UsageError } from "../src/model.ts";
-import { len, readText } from "../src/py.ts";
-import { renderDone, renderGraph, renderIndex, short, splice } from "../src/render.ts";
+import { readText } from "../src/py.ts";
+import { renderDone, renderIndex, splice } from "../src/render.ts";
 import {
   closedMeta,
   contains,
   D,
-  each,
   excludes,
   FIXTURES,
   itemText,
@@ -169,93 +168,20 @@ test("index names dependencies open, closed and unknown", () => {
   );
 });
 
-test("the graph boxes buckets in order and draws open dependencies", () => {
+test("the index is plain text, with no chart, even when items wait on each other and on milestones", () => {
   const rm = makeRoadmap(tempDir(), {
-    "items/a.md": itemText(openMeta({ id: "a", title: "A" })),
-    "items/end.md": itemText(openMeta({ id: "end", title: "End", bucket: "next", depends_on: ["a", "old"] })),
-    "items/z-z.md": itemText(
-      openMeta({ id: "z-z", title: "Z", bucket: "later", depends_on: ["end"], blocked_on: "x" }),
-    ),
-    "archive/old.md": itemText(closedMeta({ id: "old", title: "Old" })),
+    "roadmap.toml": '[milestones]\nbeta = { title = "Public beta", date = 2026-12-01 }\n',
+    "items/a.md": itemText(openMeta({ id: "a", title: "A", milestone: ["beta"] })),
+    "items/b.md": itemText(openMeta({ id: "b", title: "B", bucket: "next", depends_on: ["a", "beta"] })),
   });
   const [items, archived] = load(rm);
 
-  const block = renderIndex(items, archived);
+  const block = renderIndex(items, archived, rm.milestones);
 
-  assert.ok(
-    block.indexOf("```mermaid") < block.indexOf("### Now"),
-    `${block.indexOf("```mermaid")} < ${block.indexOf("### Now")}`,
-  );
-  assert.notEqual(block.indexOf("```mermaid"), -1);
-  assert.deepEqual(renderGraph(items), [
-    "```mermaid",
-    "flowchart LR",
-    '  subgraph b_now ["Now"]',
-    '    i_a["1 · A"]',
-    "  end",
-    '  subgraph b_next ["Next"]',
-    '    i_end["1 · End"]',
-    "  end",
-    '  subgraph b_later ["Later"]',
-    '    i_z_z["1 · Z"]',
-    "  end",
-    "  b_now ~~~ b_next ~~~ b_later",
-    "  i_a --> i_end",
-    "  i_end --> i_z_z",
-    "  classDef ready stroke-width: 3px",
-    "  class i_a ready",
-    "  classDef later stroke-dasharray: 5 5",
-    "  class i_z_z later",
-    "```",
-  ]);
-});
-
-test("an item waiting only on shipped work is ready", () => {
-  const rm = makeRoadmap(tempDir(), {
-    "items/a.md": itemText(openMeta({ id: "a" })),
-    "items/b.md": itemText(openMeta({ id: "b", rank: 2, depends_on: ["a"] })),
-    "items/c.md": itemText(openMeta({ id: "c", rank: 3, depends_on: ["old"] })),
-    "archive/old.md": itemText(closedMeta({ id: "old" })),
-  });
-  const [items] = load(rm);
-
-  contains(renderGraph(items), "  class i_a,i_c ready");
-});
-
-describe("long titles are shortened at a word break", () => {
-  each([
-    ["Short enough", "Short enough"],
-    ["Evals for how an agent uses the skill, not just for the script", "Evals for how an agent uses the skill…"],
-    ["x".repeat(50), `${"x".repeat(39)}…`],
-  ])("%s", (title, shortened) => {
-    assert.equal(short(title), shortened);
-    assert.ok(len(short(title)) <= 40, `${len(short(title))} <= ${40}`);
-  });
-});
-
-test("the graph leaves out a chart with no arrows", () => {
-  const rm = makeRoadmap(tempDir(), {
-    "items/a.md": itemText(openMeta({ id: "a", title: "A" })),
-    "items/b.md": itemText(openMeta({ id: "b", title: "B", bucket: "next" })),
-  });
-  const [items, archived] = load(rm);
-
-  const block = renderIndex(items, archived);
-
-  assert.deepEqual(renderGraph(items), []);
-  excludes(block, "```mermaid");
-  contains(block, "*No open item depends on another or on a milestone, so there is no chart.*");
+  assert.ok(block.startsWith(`${INDEX_BEGIN}\n\n### Now (1)`), block);
+  excludes(block, "mermaid");
+  excludes(block, "chart");
   assert.deepEqual(strings(check(rm)), []);
-});
-
-test("the graph escapes titles", () => {
-  const rm = makeRoadmap(tempDir(), {
-    "items/a.md": itemText(openMeta({ id: "a", title: 'Fix #12: "<b>" in `x`' })),
-    "items/b.md": itemText(openMeta({ id: "b", rank: 2, depends_on: ["a"] })),
-  });
-  const [items] = load(rm);
-
-  contains(renderGraph(items), '    i_a["1 · Fix #35;12: #quot;#lt;b#gt;#quot; in #96;x#96;"]');
 });
 
 const MILESTONES =
@@ -276,7 +202,7 @@ test("the index names the milestones an item is due for and waits on", () => {
   assert.deepEqual(strings(check(rm)), []);
 });
 
-test("an item due for several milestones is drawn and listed for each, earliest first", () => {
+test("an item due for several milestones is listed for each, earliest first", () => {
   const rm = makeRoadmap(tempDir(), {
     "roadmap.toml": `${MILESTONES}alpha = { title = "Alpha", date = 2026-11-01 }\n`,
     "items/a.md": itemText(openMeta({ id: "a", title: "A", milestone: ["beta", "alpha"] })),
@@ -285,9 +211,6 @@ test("an item due for several milestones is drawn and listed for each, earliest 
   const [items, archived] = load(rm);
 
   contains(renderIndex(items, archived, rm.milestones), "**Due for:** Alpha (2026-11-01), Public beta (2026-12-01)");
-  const graph = renderGraph(items, rm.milestones);
-  contains(graph, "  i_a --> m_alpha");
-  contains(graph, "  i_a --> m_beta");
   const done = renderDone(archived, items, rm.milestones);
   contains(done, "- **Public beta** — 2026-12-01: 1 shipped");
   contains(done, "- **Alpha** — 2026-11-01: 1 shipped");
@@ -295,7 +218,7 @@ test("an item due for several milestones is drawn and listed for each, earliest 
   assert.deepEqual(strings(check(rm)), []);
 });
 
-test("a reached milestone is history in the index and draws nothing in the graph", () => {
+test("a reached milestone is history in the index", () => {
   const rm = makeRoadmap(tempDir(), {
     "roadmap.toml":
       '[milestones]\nbeta = { title = "Public beta", date = 2026-12-01 }\n' +
@@ -306,35 +229,5 @@ test("a reached milestone is history in the index and draws nothing in the graph
   const [items, archived] = load(rm);
 
   contains(renderIndex(items, archived, rm.milestones), "**Depends on:** Alpha (2026-11-01, reached 2026-11-02)");
-  const graph = renderGraph(items, rm.milestones);
-  assert.equal(
-    graph.some((line) => line.includes("m_alpha")),
-    false,
-  );
-  contains(graph, "  class i_a,i_b ready"); // waiting on a reached milestone holds nothing up
   assert.deepEqual(strings(check(rm)), []);
-});
-
-test("the graph draws the milestones open items name as hexagons", () => {
-  const rm = makeRoadmap(tempDir(), {
-    "roadmap.toml": MILESTONES,
-    "items/a.md": itemText(openMeta({ id: "a", title: "A", milestone: ["beta"] })),
-    "items/b.md": itemText(openMeta({ id: "b", title: "B", bucket: "next", depends_on: ["beta"] })),
-  });
-  const [items] = load(rm);
-
-  const graph = renderGraph(items, rm.milestones);
-
-  assert.deepEqual(graph.slice(-6), [
-    '  m_beta{{"Public beta (2026-12-01)"}}',
-    "  i_a --> m_beta",
-    "  m_beta --> i_b",
-    "  classDef ready stroke-width: 3px",
-    "  class i_a ready", // b waits on the milestone, so it is not ready
-    "```",
-  ]);
-  assert.equal(
-    graph.some((line) => line.includes("m_unused")),
-    false,
-  );
 });
