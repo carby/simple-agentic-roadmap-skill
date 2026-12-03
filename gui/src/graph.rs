@@ -22,6 +22,8 @@ pub const PITCH: f32 = 240.0;
 pub const GAP: f32 = 12.0;
 /// Cards a column shows before "+n more in this level".
 pub const CAP: usize = 3;
+/// A depth that shows every level on its side, however deep it goes.
+pub const ALL: usize = usize::MAX;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Node {
@@ -48,7 +50,8 @@ impl Node {
 /// How the graph is opened up, as the person set it on this page.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Opts {
-    /// Levels shown each way; at least 1.
+    /// Levels shown each way; at least 1, or `ALL`, which stays "every
+    /// level" when the roadmap grows.
     pub up: usize,
     pub down: usize,
     /// Whether closed upstream items show one by one, not folded.
@@ -96,19 +99,21 @@ pub enum Kind {
         count: usize,
         unfolded: bool,
     },
-    /// "+n more in this level"; Enter shows them all.
+    /// "+n more in this level"; Enter shows them all. `first` is the key of
+    /// the first card it hides, which takes its place.
     More {
         count: usize,
+        first: String,
     },
-    /// The end of one side: what is cut off beyond it. Enter adds a level.
+    /// At the foot of a column "+n more" opened: Enter folds it again.
+    Less,
+    /// The end of one side: what is cut off beyond it, every level of it.
+    /// Enter shows them all.
     Further {
         up: bool,
-        count: usize,
+        /// Levels beyond the deepest column shown.
+        levels: usize,
         detail: String,
-    },
-    /// Enter shows one level fewer on that side.
-    Fewer {
-        up: bool,
     },
 }
 
@@ -372,6 +377,19 @@ fn breakdown(ix: &Index, nodes: &[Node], up: bool) -> String {
     .join(", ")
 }
 
+/// A breakdown in words, for a screen reader: "1 ◇" is "1 milestone".
+fn spoken(detail: &str) -> String {
+    detail
+        .split(", ")
+        .map(|part| match part.split_once(' ') {
+            Some(("1", "◇" | "◆")) => "1 milestone".to_string(),
+            Some((n, "◇" | "◆")) => format!("{n} milestones"),
+            _ => part.to_string(),
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
 /// The milestones an upstream item is needed first for: around an item due
 /// for milestones, an open item upstream that isn't due for any of them;
 /// around a milestone, an open item upstream that isn't due for it.
@@ -394,7 +412,13 @@ fn needed_first(ix: &Index, centre: &Node, node: &Node) -> bool {
 pub fn depth(snapshot: &Snapshot, centre: &Node, up: bool) -> usize {
     let ix = Index::new(snapshot);
     let walk = Walk { ix: &ix, centre };
-    side(&walk, up, usize::MAX, &HashSet::new())
+    // Downstream leaves out what is upstream, as `build` does.
+    let exclude: HashSet<Node> = if up {
+        HashSet::new()
+    } else {
+        side(&walk, true, ALL, &HashSet::new()).levels.into_keys().collect()
+    };
+    side(&walk, up, ALL, &exclude)
         .levels
         .values()
         .copied()
@@ -540,8 +564,8 @@ pub fn build(snapshot: &Snapshot, centre: &Node, opts: &Opts, today: Date) -> Gr
     let mut keys: Vec<i32> = columns.keys().copied().collect();
     keys.push(0);
     let (min, max) = (*keys.iter().min().unwrap(), *keys.iter().max().unwrap());
-    let far_up = (!up.cut.is_empty() || opts.up > 1).then_some(min - 1);
-    let far_down = (!down.cut.is_empty() || opts.down > 1).then_some(max + 1);
+    let far_up = (!up.cut.is_empty()).then_some(min - 1);
+    let far_down = (!down.cut.is_empty()).then_some(max + 1);
     let first = far_up.unwrap_or(min);
     let last = far_down.unwrap_or(max);
     for column in first..=last {
@@ -552,44 +576,40 @@ pub fn build(snapshot: &Snapshot, centre: &Node, opts: &Opts, today: Date) -> Gr
             list.push((card, vec![centre.clone()]));
         } else if Some(column) == far_up || Some(column) == far_down {
             let is_up = column < 0;
-            let s = if is_up { &up } else { &down };
+            let shown = if is_up { &up } else { &down };
             let word = if is_up { "up" } else { "down" };
-            if !s.cut.is_empty() {
-                let detail = breakdown(&ix, &s.cut, is_up);
-                list.push((
-                    Card {
-                        label: format!(
-                            "{} further {word}: {}. Enter shows one more level",
-                            s.cut.len(),
-                            detail.replace(['◇', '◆'], "milestone")
-                        ),
-                        kind: Kind::Further {
-                            up: is_up,
-                            count: s.cut.len(),
-                            detail,
-                        },
-                        node: None,
-                        column,
-                        row: 0,
-                        key: format!("further-{word}"),
+            // Everything beyond, at every level, counted once.
+            let exclude = if is_up { HashSet::new() } else { upstream.clone() };
+            let all = side(&walk, is_up, ALL, &exclude);
+            let beyond: Vec<Node> = all
+                .levels
+                .keys()
+                .filter(|n| !shown.levels.contains_key(*n))
+                .cloned()
+                .collect();
+            let deepest_all = all.levels.values().copied().max().unwrap_or(0);
+            let deepest = shown.levels.values().copied().max().unwrap_or(0);
+            let levels = deepest_all.saturating_sub(deepest).max(1);
+            let detail = breakdown(&ix, &beyond, is_up);
+            let plural = if levels == 1 { "level" } else { "levels" };
+            list.push((
+                Card {
+                    label: format!(
+                        "{levels} more {plural} {word}: {}. Enter shows them; Back returns",
+                        spoken(&detail)
+                    ),
+                    kind: Kind::Further {
+                        up: is_up,
+                        levels,
+                        detail,
                     },
-                    vec![],
-                ));
-            }
-            let levels = if is_up { opts.up } else { opts.down };
-            if levels > 1 {
-                list.push((
-                    Card {
-                        label: format!("Enter shows one level fewer {word}"),
-                        kind: Kind::Fewer { up: is_up },
-                        node: None,
-                        column,
-                        row: 0,
-                        key: format!("fewer-{word}"),
-                    },
-                    vec![],
-                ));
-            }
+                    node: None,
+                    column,
+                    row: 0,
+                    key: format!("further-{word}"),
+                },
+                vec![],
+            ));
         } else {
             let mut nodes = columns.remove(&column).unwrap_or_default();
             nodes.sort_by_key(|n| sort_key(n));
@@ -628,8 +648,21 @@ pub fn build(snapshot: &Snapshot, centre: &Node, opts: &Opts, today: Date) -> Gr
             for n in &milestones {
                 list.push((node_card(&ix, centre, n, column, today), vec![n.clone()]));
             }
-            if list.len() > CAP && !opts.full.contains(&column) {
+            if list.len() > CAP && opts.full.contains(&column) {
+                list.push((
+                    Card {
+                        label: "Show fewer in this level. Enter folds the column".into(),
+                        kind: Kind::Less,
+                        node: None,
+                        column,
+                        row: 0,
+                        key: format!("fewer{column}"),
+                    },
+                    vec![],
+                ));
+            } else if list.len() > CAP {
                 let hidden: Vec<(Card, Vec<Node>)> = list.split_off(CAP - 1);
+                let first = hidden[0].0.key.clone();
                 let count: usize = hidden
                     .iter()
                     .map(|(c, _)| match c.kind {
@@ -640,7 +673,7 @@ pub fn build(snapshot: &Snapshot, centre: &Node, opts: &Opts, today: Date) -> Gr
                 list.push((
                     Card {
                         label: format!("{count} more in this level. Enter shows them"),
-                        kind: Kind::More { count },
+                        kind: Kind::More { count, first },
                         node: None,
                         column,
                         row: 0,
@@ -719,7 +752,7 @@ pub fn build(snapshot: &Snapshot, centre: &Node, opts: &Opts, today: Date) -> Gr
 /// due for m", with neighbours that read the same merged; everything right
 /// of it reads "Waits on m". End cards take no heading of their own.
 fn column_headings(ix: &Index, cards: &[Card], m: &str) -> Vec<Heading> {
-    let ends = |c: &Card| matches!(c.kind, Kind::Further { .. } | Kind::Fewer { .. });
+    let ends = |c: &Card| matches!(c.kind, Kind::Further { .. });
     let mut columns: Vec<i32> = cards
         .iter()
         .filter(|c| c.column < 0 && !ends(c))
@@ -982,12 +1015,15 @@ pub mod tests {
             further.kind,
             Kind::Further {
                 up: true,
-                count: 3,
+                levels: 2,
                 detail: "2 open, 1 ◇".into()
             }
         );
         assert_eq!(further.column, -2);
-        assert!(g.position("fewer-up").is_none(), "nothing to take away at one level");
+        assert_eq!(
+            further.label,
+            "2 more levels up: 2 open, 1 milestone. Enter shows them; Back returns"
+        );
 
         let g = graph(
             &s,
@@ -1003,11 +1039,10 @@ pub mod tests {
             further.kind,
             Kind::Further {
                 up: true,
-                count: 2,
+                levels: 1,
                 detail: "1 open, 1 ◇".into()
             }
         );
-        assert!(g.position("fewer-up").is_some());
 
         let g = graph(
             &s,
@@ -1018,7 +1053,17 @@ pub mod tests {
             },
         );
         assert!(g.position("further-up").is_none());
-        assert_eq!(at(&g, -4), ["fewer-up"], "fewer sits past the last level");
+        assert!(at(&g, -4).is_empty(), "nothing past the last level");
+        let all = graph(
+            &s,
+            "e",
+            &Opts {
+                up: ALL,
+                ..Opts::default()
+            },
+        );
+        assert_eq!(all.columns(), g.columns(), "all is every level");
+        assert_eq!(depth(&s, &Node::Item("e".into()), true), 3);
     }
 
     #[test]
@@ -1038,7 +1083,13 @@ pub mod tests {
         let g = graph(&s, "x", &Opts::default());
         assert_eq!(at(&g, -1), ["i:a", "i:b", "more-1"]);
         let more = &g.cards[g.position("more-1").unwrap()];
-        assert_eq!(more.kind, Kind::More { count: 3 });
+        assert_eq!(
+            more.kind,
+            Kind::More {
+                count: 3,
+                first: "i:c".into()
+            }
+        );
         assert_eq!(
             g.edges.iter().filter(|e| e.to == g.centre).count(),
             3,
@@ -1049,7 +1100,13 @@ pub mod tests {
             full: BTreeSet::from([-1]),
             ..Opts::default()
         };
-        assert_eq!(graph(&s, "x", &full).cards.iter().filter(|c| c.column == -1).count(), 5);
+        let g = graph(&s, "x", &full);
+        assert_eq!(
+            at(&g, -1),
+            ["i:a", "i:b", "i:c", "i:d", "i:e", "fewer-1"],
+            "show fewer sits at the column's foot"
+        );
+        assert_eq!(g.cards[g.position("fewer-1").unwrap()].kind, Kind::Less);
     }
 
     #[test]
@@ -1123,7 +1180,7 @@ pub mod tests {
             ..Opts::default()
         };
         let g = graph(&s, "x", &full);
-        assert_eq!(at(&g, -1), ["i:a", "done-1", "i:old", "i:older"]);
+        assert_eq!(at(&g, -1), ["i:a", "done-1", "i:old", "i:older", "fewer-1"]);
         let older = &g.cards[g.position("i:older").unwrap()];
         assert!(matches!(&older.kind, Kind::Item { declined: true, outcome: Some(o), .. } if o == "declined"));
     }
@@ -1319,7 +1376,7 @@ pub mod tests {
         );
         assert_eq!(folds[0].column, -3, "the leftmost column of items");
         assert!(g.edges.iter().all(|e| g.cards[e.from].column < g.cards[e.to].column));
-        assert!(g.position("fewer-up").is_some() && g.position("further-up").is_none());
+        assert!(g.position("further-up").is_none());
     }
 
     #[test]

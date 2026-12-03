@@ -21,6 +21,18 @@ use crate::state::{Msg, State};
 /// Around the graph, inside its scroll area.
 const MARGIN: f32 = 24.0;
 const PAD: f32 = 10.0;
+/// The fade at an edge where columns go on past the window, and the chip
+/// in it that scrolls to them.
+const BAND: f32 = 48.0;
+const CHIP: f32 = 28.0;
+
+/// The graph's sideways scroll as last drawn.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct GraphScroll {
+    pub offset: f32,
+    pub viewport: f32,
+    pub content: f32,
+}
 
 /// The page's own keys, read before anything draws. The arrows and Enter
 /// belong to the focused card, in `graph_view`.
@@ -96,7 +108,19 @@ pub fn graph_view(
         area = area.horizontal_scroll_offset(x0 - middle);
         view.graph_shape = shape_key;
     }
-    area.show(ui, |ui| {
+    if let Some((column, at, keyboard)) = view.graph_anchor.take() {
+        // The first new column lands where the end card was.
+        let x = x0 + column as f32 * PITCH - at;
+        area = area.horizontal_scroll_offset(x.clamp(0.0, (content.x - width).max(0.0)));
+        if keyboard && let Some(first) = g.cards.iter().filter(|c| c.column == column).min_by_key(|c| c.row) {
+            view.graph_focus = Some(first.key.clone());
+        }
+    }
+    if let Some(x) = view.graph_scroll_to.take() {
+        area = area.horizontal_scroll_offset(x);
+    }
+    let output = area.show(ui, |ui| {
+        let viewport_left = ui.clip_rect().left();
         let (rect, _) = ui.allocate_exact_size(content, Sense::hover());
         let origin = rect.min + vec2(x0, MARGIN);
         let rects: Vec<Rect> = (0..g.cards.len())
@@ -118,7 +142,8 @@ pub fn graph_view(
         }
         // Around a milestone, what each run of columns holds, in the
         // margin above the cards.
-        for h in &g.headings {
+        let milestone_centre = matches!(centre, Node::Milestone(_));
+        for h in g.headings.iter().filter(|_| milestone_centre) {
             let left = origin.x + h.from as f32 * PITCH;
             let width = (h.to - h.from) as f32 * PITCH + CARD_W;
             let mut job = LayoutJob::default();
@@ -136,15 +161,114 @@ pub fn graph_view(
             let galley = p.layout_job(job);
             p.galley(pos2(left, rect.min.y + 4.0), galley, palette::MUTED);
         }
-        let milestone_centre = matches!(centre, Node::Milestone(_));
         for (index, card) in g.cards.iter().enumerate() {
-            draw_card(ui, g, index, card, rects[index], milestone_centre, view, actions);
+            let at = rects[index].left() - viewport_left;
+            draw_card(ui, g, index, card, rects[index], milestone_centre, at, view, actions);
         }
     });
+    let scroll = GraphScroll {
+        offset: output.state.clamped_offset().x,
+        viewport: output.inner_rect.width(),
+        content: content.x,
+    };
+    view.graph_scroll = Some(scroll);
+    let first = x0 + min as f32 * PITCH;
+    let last = x0 + max as f32 * PITCH + CARD_W;
+    let (left, right) = bands(scroll, first, last);
+    if left {
+        edge_band(ui, output.inner_rect, true, scroll, view);
+    }
+    if right {
+        edge_band(ui, output.inner_rect, false, scroll, view);
+    }
     egui::CollapsingHeader::new("Legend")
         .id_salt("graph-legend")
         .default_open(false)
         .show(ui, legend);
+}
+
+/// Whether each edge gets a band: a column even partly past it does.
+/// `first` and `last` are where the cards start and end in the content.
+fn bands(scroll: GraphScroll, first: f32, last: f32) -> (bool, bool) {
+    (
+        scroll.offset > first + 0.5,
+        scroll.offset + scroll.viewport < last - 0.5,
+    )
+}
+
+/// A fade at one edge of the graph, with a chip that scrolls a window's
+/// width that way. The mouse's way to the columns past the edge: the
+/// keyboard has the arrows and Tab.
+fn edge_band(ui: &mut egui::Ui, viewport: Rect, left: bool, scroll: GraphScroll, view: &mut UiState) {
+    let bg = ui.visuals().panel_fill;
+    let p = ui.painter_at(viewport);
+    let solid = 6.0;
+    let steps = 12;
+    for i in 0..steps {
+        let t = i as f32 / steps as f32;
+        let x = solid + t * (BAND - solid);
+        let w = (BAND - solid) / steps as f32;
+        let alpha = (1.0 - t) * 0.9;
+        let rect = if left {
+            Rect::from_min_size(pos2(viewport.left() + x, viewport.top()), vec2(w, viewport.height()))
+        } else {
+            Rect::from_min_size(
+                pos2(viewport.right() - x - w, viewport.top()),
+                vec2(w, viewport.height()),
+            )
+        };
+        p.rect_filled(rect, 0.0, bg.gamma_multiply(alpha));
+    }
+    let edge = if left {
+        Rect::from_min_size(viewport.left_top(), vec2(solid, viewport.height()))
+    } else {
+        Rect::from_min_size(
+            pos2(viewport.right() - solid, viewport.top()),
+            vec2(solid, viewport.height()),
+        )
+    };
+    p.rect_filled(edge, 0.0, bg.gamma_multiply(0.9));
+    let cx = if left {
+        viewport.left() + 4.0 + CHIP / 2.0
+    } else {
+        viewport.right() - 4.0 - CHIP / 2.0
+    };
+    let chip = Rect::from_center_size(
+        pos2(cx, viewport.center().y.min(viewport.top() + 120.0)),
+        vec2(CHIP, CHIP),
+    );
+    // Hover only: the chip never takes keyboard focus.
+    let id = ui.scope_id().with(("graph-band", left));
+    let response = ui.interact(chip, id, Sense::hover());
+    let hovered = response.hovered();
+    p.rect(
+        chip,
+        CornerRadius::same(14),
+        if hovered { palette::STRIP } else { palette::PAPER },
+        Stroke::new(1.0, palette::SOFT),
+        StrokeKind::Inside,
+    );
+    let arrow = if left { "‹" } else { "›" };
+    p.text(
+        chip.center(),
+        egui::Align2::CENTER_CENTER,
+        arrow,
+        body(16.0),
+        palette::MUTED,
+    );
+    let side = if left { "up" } else { "down" };
+    if hovered && ui.input(|i| i.pointer.primary_clicked()) {
+        let step = (scroll.viewport - PITCH).max(PITCH);
+        let max = (scroll.content - scroll.viewport).max(0.0);
+        let to = if left {
+            scroll.offset - step
+        } else {
+            scroll.offset + step
+        };
+        view.graph_scroll_to = Some(to.clamp(0.0, max));
+        ui.ctx().request_repaint();
+    }
+    response.on_hover_text(format!("Scroll to the levels further {side}"));
 }
 
 fn legend(ui: &mut egui::Ui) {
@@ -153,7 +277,7 @@ fn legend(ui: &mut egui::Ui) {
         "A filled dot is ready, a hollow one waiting, a dashed card is in Later, ⊘ is blocked on a question.",
         "A tinted card is needed first: not due for the milestone, but something due for it waits on it.",
         "◆ a milestone, √ one that was reached. √ n done folds the closed items; Enter unfolds them.",
-        "Enter opens a card. On an end card it adds a level, or takes one away; so do [ ] { }. G collapses the graph.",
+        "Enter opens a card. On an end card it shows every level that way; Back returns. [ ] add a level, { } take one away. G collapses the graph.",
     ] {
         ui.label(RichText::new(line).color(palette::MUTED));
     }
@@ -211,6 +335,7 @@ fn draw_card(
     card: &Card,
     rect: Rect,
     milestone_centre: bool,
+    at: f32,
     view: &mut UiState,
     actions: &mut Vec<Action>,
 ) {
@@ -262,29 +387,35 @@ fn draw_card(
     }
 
     if response.clicked() {
+        let keyboard = !ui.input(|i| i.pointer.any_click());
+        // Where the focus goes after: the card, or what takes its place.
+        let mut focus = Some(card.key.clone());
         let msg = match &card.kind {
             Kind::Item { .. } | Kind::Milestone(_) if index != g.centre => card.node.clone().map(Msg::Visit),
             Kind::Done { .. } => Some(Msg::ToggleDone),
-            Kind::More { .. } => Some(Msg::ShowColumn(card.column)),
-            Kind::Further { up, .. } => Some(levels(*up, 1)),
-            Kind::Fewer { up } => Some(levels(*up, -1)),
+            Kind::More { first, .. } => {
+                focus = Some(first.clone());
+                Some(Msg::ShowColumn(card.column))
+            }
+            Kind::Less => {
+                focus = Some(format!("more{}", card.column));
+                Some(Msg::ShowColumn(card.column))
+            }
+            Kind::Further { up, .. } => {
+                view.graph_anchor = Some((card.column, at, keyboard));
+                focus = None;
+                Some(Msg::ShowAll { up: *up })
+            }
             _ => None,
         };
         if let Some(msg) = msg {
-            // Focus stays on the card, or what takes its place.
-            view.graph_focus = Some(card.key.clone());
+            if keyboard || !matches!(card.kind, Kind::More { .. } | Kind::Less) {
+                view.graph_focus = focus;
+            }
             actions.push(Action::Msg(msg));
         }
     }
     response.on_hover_text(&card.label);
-}
-
-fn levels(up: bool, by: i32) -> Msg {
-    if up {
-        Msg::Levels { up: by, down: 0 }
-    } else {
-        Msg::Levels { up: 0, down: by }
-    }
 }
 
 /// Text wrapped to `rows` lines at most, cut with "…".
@@ -460,7 +591,7 @@ fn paint_card(p: &Painter, card: &Card, rect: Rect, is_centre: bool, milestone_c
             };
             put(p, line(p, hint, body(11.5), palette::FAINT, inner), x, top + 42.0);
         }
-        Kind::More { count } => {
+        Kind::More { count, .. } => {
             soft(p);
             put(
                 p,
@@ -475,30 +606,31 @@ fn paint_card(p: &Painter, card: &Card, rect: Rect, is_centre: bool, milestone_c
                 top + 42.0,
             );
         }
-        Kind::Further { up, count, detail } => {
+        Kind::Less => {
             soft(p);
-            let head = if *up {
-                format!("← +{count} further up")
-            } else {
-                format!("+{count} further down →")
-            };
-            put(p, line(p, &head, mono(12.0), palette::MUTED, inner), x, top + 22.0);
             put(
                 p,
-                line(p, &format!("({detail})"), body(11.5), palette::FAINT, inner),
+                line(p, "− show fewer", mono(12.0), palette::MUTED, inner),
+                x,
+                top + 22.0,
+            );
+            put(
+                p,
+                line(p, "fold this level", body(11.5), palette::FAINT, inner),
                 x,
                 top + 42.0,
             );
         }
-        Kind::Fewer { up } => {
+        Kind::Further { up, levels, detail } => {
             soft(p);
-            put(p, line(p, "− fewer", mono(12.0), palette::MUTED, inner), x, top + 22.0);
-            let side = if *up {
-                "one level less up"
+            let plural = if *levels == 1 { "level" } else { "levels" };
+            let head = if *up {
+                format!("← {levels} more {plural}")
             } else {
-                "one level less down"
+                format!("{levels} more {plural} →")
             };
-            put(p, line(p, side, body(11.5), palette::FAINT, inner), x, top + 42.0);
+            put(p, line(p, &head, mono(12.0), palette::MUTED, inner), x, top + 22.0);
+            put(p, line(p, detail, body(11.5), palette::FAINT, inner), x, top + 42.0);
         }
     }
 }
@@ -610,7 +742,7 @@ pub mod tests {
                 "ready, c, C",
                 "waiting, x, X, the centre",
                 "waiting, y, Y",
-                "1 further down: 1 open. Enter shows one more level",
+                "1 more level down: 1 open. Enter shows them; Back returns",
             ]
         );
     }
@@ -669,18 +801,95 @@ pub mod tests {
     }
 
     #[test]
-    fn enter_on_an_end_card_adds_a_level_and_fewer_takes_it_away() {
+    fn enter_on_an_end_card_shows_every_level_and_back_returns_to_it() {
         let mut h = window();
         press(&mut h, Key::Enter);
         press(&mut h, Key::ArrowRight);
         press(&mut h, Key::ArrowRight);
-        assert_eq!(focused(&h), "1 further down: 1 open. Enter shows one more level");
+        assert_eq!(focused(&h), "1 more level down: 1 open. Enter shows them; Back returns");
         press(&mut h, Key::Enter);
-        assert_eq!(h.state().0.graph.down, 2);
-        h.get_by_label("Enter shows one level fewer down").focus();
+        h.run();
+        assert_eq!(h.state().0.graph.down, crate::graph::ALL);
+        assert!(h.state().0.history[h.state().0.at].expanded);
+        assert_eq!(focused(&h), "waiting, z, Z", "the first new card takes the focus");
+        assert!(h.query_by_label_contains("more level").is_none(), "no end card left");
+        press(&mut h, Key::Escape);
+        assert_eq!(h.state().0.graph.down, 1);
+        h.run();
+        assert_eq!(
+            focused(&h),
+            "1 more level down: 1 open. Enter shows them; Back returns",
+            "Back lands on the end card"
+        );
+    }
+
+    #[test]
+    fn an_expanded_graph_is_one_crumb_that_says_how_it_differs() {
+        let mut h = window();
+        press(&mut h, Key::Enter);
+        let xs = |h: &Harness<'static, (State, UiState)>| h.query_all_by_label("x").count();
+        let before = xs(&h);
+        h.state_mut().0.update(Msg::ShowAll { up: false });
+        h.run();
+        assert_eq!(xs(&h), before - 1, "the default's crumb gives way");
+        h.get_by_label("x · all down");
+        press(&mut h, Key::Escape);
+        assert_eq!(xs(&h), before);
+        assert!(h.query_by_label("x · all down").is_none());
+    }
+
+    #[test]
+    fn more_opens_a_column_and_show_fewer_folds_it() {
+        let item = |id: &str, deps: &[&str]| open(id, "now", 1, deps);
+        let snapshot = snap(
+            vec![
+                item("a", &[]),
+                item("b", &[]),
+                item("c", &[]),
+                item("d", &[]),
+                item("x", &["a", "b", "c", "d"]),
+            ],
+            vec![],
+            vec![],
+        );
+        let mut h = window_with(snapshot, "x", [1400.0, 800.0]);
+        press(&mut h, Key::Enter);
+        h.get_by_label_contains("more in this level").focus();
         h.run();
         press(&mut h, Key::Enter);
-        assert_eq!(h.state().0.graph.down, 1);
+        h.run();
+        assert_eq!(focused(&h), "ready, c, C", "the first card it hid");
+        h.get_by_label_contains("Show fewer").focus();
+        h.run();
+        press(&mut h, Key::Enter);
+        h.run();
+        assert!(h.state().0.graph.full.is_empty());
+        assert!(focused(&h).contains("more in this level"));
+        assert_eq!(h.state().0.history.len(), 2, "folds never touch history");
+    }
+
+    #[test]
+    fn a_band_shows_where_a_column_is_cut_off() {
+        let item = |id: &str, deps: &[&str]| open(id, "now", 1, deps);
+        let ids = ["a", "b", "c", "d", "e", "f", "g"];
+        let items: Vec<_> = ids
+            .iter()
+            .enumerate()
+            .map(|(i, id)| item(id, if i == 0 { &[] } else { std::slice::from_ref(&ids[i - 1]) }))
+            .collect();
+        let mut h = window_with(snap(items, vec![], vec![]), "d", [700.0, 800.0]);
+        press(&mut h, Key::Enter);
+        h.state_mut().0.update(Msg::ShowAll { up: true });
+        h.state_mut().0.update(Msg::ShowAll { up: false });
+        h.run();
+        let s = h.state().1.graph_scroll.unwrap();
+        assert!(s.content > s.viewport, "seven columns are wider than the window");
+        // The cards run from 24 to 24 + 6 * PITCH + CARD_W in the content.
+        let (first, last) = (24.0, 24.0 + 6.0 * PITCH + CARD_W);
+        let at = |offset: f32| bands(GraphScroll { offset, ..s }, first, last);
+        assert_eq!(at(0.0), (false, true));
+        assert_eq!(at(30.0), (true, true), "a card partly cut off counts");
+        assert_eq!(at(last - s.viewport), (true, false));
     }
 
     #[test]
