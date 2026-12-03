@@ -53,6 +53,9 @@ pub struct Entry {
     pub selected: Option<String>,
     /// The Milestones tab's selection, on a tab entry.
     pub milestone: Option<String>,
+    /// The graph opened past its page's default: a copy of the entry
+    /// before it with other depths, so Back returns to the default.
+    pub expanded: bool,
 }
 
 /// A move of the selection through the queue's rows.
@@ -228,14 +231,19 @@ pub enum Msg {
     SelectMilestone(String),
     /// F on the tab: the queue, filtered to that milestone.
     FilterTo(String),
-    /// Add (+1) or take away (-1) a level on each side.
+    /// Add (+1) or take away (-1) a level on each side: a history step
+    /// away from the page's default, or back to it.
     Levels {
         up: i32,
         down: i32,
     },
     /// Fold or unfold the closed upstream items.
     ToggleDone,
-    /// Show every card in a column, past the cap.
+    /// An end card: every level on that side.
+    ShowAll {
+        up: bool,
+    },
+    /// Show every card in a column, past the cap, or fold it again.
     ShowColumn(i32),
     /// G: collapse the graph to one line, or expand it.
     CollapseGraph,
@@ -310,6 +318,7 @@ impl State {
                 graph: Opts::default(),
                 selected: None,
                 milestone: None,
+                expanded: false,
             }],
             at: 0,
             next_entry: 1,
@@ -690,17 +699,43 @@ impl State {
                 vec![]
             }
             Msg::Levels { up, down } => {
-                let add = |n: usize, d: i32| n.saturating_add_signed(d as isize).max(1);
-                self.graph.up = add(self.graph.up, up);
-                self.graph.down = add(self.graph.down, down);
+                let (deep_up, deep_down) = self.depths();
+                let add = |n: usize, deep: usize, d: i32| {
+                    let n = if n == graph::ALL { deep } else { n };
+                    n.saturating_add_signed(d as isize).max(1)
+                };
+                let (u, d) = (add(self.graph.up, deep_up, up), add(self.graph.down, deep_down, down));
+                self.set_depth(u, d);
+                vec![]
+            }
+            Msg::ShowAll { up } => {
+                let (u, d) = if up {
+                    (graph::ALL, self.graph.down)
+                } else {
+                    (self.graph.up, graph::ALL)
+                };
+                self.set_depth(u, d);
                 vec![]
             }
             Msg::ToggleDone => {
                 self.graph.done_unfolded = !self.graph.done_unfolded;
+                // The default and its expanded copy fold together.
+                let unfolded = self.graph.done_unfolded;
+                let at = self.at;
+                if self.history[at].expanded {
+                    self.history[at - 1].graph.done_unfolded = unfolded;
+                }
+                if let Some(next) = self.history.get_mut(at + 1)
+                    && next.expanded
+                {
+                    next.graph.done_unfolded = unfolded;
+                }
                 vec![]
             }
             Msg::ShowColumn(column) => {
-                self.graph.full.insert(column);
+                if !self.graph.full.remove(&column) {
+                    self.graph.full.insert(column);
+                }
                 vec![]
             }
             Msg::CollapseGraph => {
@@ -783,13 +818,14 @@ impl State {
         self.next_entry += 1;
         // A milestone's page opens on every level, so its whole path shows.
         let up = match (&view, &self.snapshot) {
-            (View::Milestone(m), Some(s)) => graph::depth(s, &Node::Milestone(m.clone()), true),
+            (View::Milestone(_), Some(_)) => graph::ALL,
             _ => 1,
         };
         Entry {
             id,
             selected: None,
             milestone: None,
+            expanded: false,
             graph: Opts {
                 up,
                 done_unfolded: self.options.show_archived,
@@ -844,6 +880,71 @@ impl State {
             return None;
         };
         milestones::build(snapshot, id, self.today)
+    }
+
+    /// How many levels the page's centre has up and down, all the way
+    /// out; at least 1.
+    fn depths(&self) -> (usize, usize) {
+        let node = match &self.view {
+            View::Item(id) => Node::Item(id.clone()),
+            View::Milestone(m) => Node::Milestone(m.clone()),
+            _ => return (1, 1),
+        };
+        match &self.snapshot {
+            Some(s) => (graph::depth(s, &node, true), graph::depth(s, &node, false)),
+            None => (1, 1),
+        }
+    }
+
+    /// Show `up` and `down` levels. Past the default, that is one history
+    /// step: the first change pushes an expanded copy of the page, later
+    /// ones change it in place, and one back to the default returns to the
+    /// entry before it. A depth that reaches the end is kept as `ALL`.
+    fn set_depth(&mut self, up: usize, down: usize) {
+        if !matches!(self.view, View::Item(_) | View::Milestone(_)) {
+            return;
+        }
+        let (deep_up, deep_down) = self.depths();
+        let norm = |n: usize, deep: usize| if n >= deep { graph::ALL } else { n.max(1) };
+        let new = (norm(up, deep_up), norm(down, deep_down));
+        let now = (norm(self.graph.up, deep_up), norm(self.graph.down, deep_down));
+        if new == now {
+            return;
+        }
+        let at = self.at;
+        if self.history[at].expanded {
+            let base = &self.history[at - 1].graph;
+            if new == (norm(base.up, deep_up), norm(base.down, deep_down)) {
+                // Back at the default: this step goes, with what came after.
+                self.history.truncate(at);
+                self.at = at - 1;
+                let mut entry = self.history[at - 1].clone();
+                entry.graph.done_unfolded = self.graph.done_unfolded;
+                entry.graph.full.clear();
+                self.history[at - 1] = entry.clone();
+                self.show(entry);
+                return;
+            }
+        } else {
+            self.save();
+            self.history.truncate(at + 1);
+            let mut entry = self.history[at].clone();
+            entry.id = self.next_entry;
+            self.next_entry += 1;
+            entry.expanded = true;
+            self.history.push(entry);
+            self.at = at + 1;
+        }
+        // What "+n more" opened belonged to the old columns.
+        self.graph.full.clear();
+        // A side that didn't change keeps its value as it was.
+        if new.0 != now.0 {
+            self.graph.up = new.0;
+        }
+        if new.1 != now.1 {
+            self.graph.down = new.1;
+        }
+        self.save();
     }
 
     /// A new entry after this one, dropping the forward history.
@@ -1396,12 +1497,12 @@ mod tests {
         assert_eq!(state.graph().unwrap().cards[0].key, "i:b");
         assert_eq!(state.page().unwrap().id, "b");
 
-        state.update(Msg::Levels { up: 1, down: 0 });
+        state.update(Msg::ToggleDone);
         visit(&mut state, "c");
-        assert_eq!(state.graph.up, 1, "a new page starts at one level");
+        assert!(state.graph.done_unfolded, "a new page starts at the default");
         state.update(Msg::Back);
         assert_eq!(state.view, View::Item("b".into()));
-        assert_eq!(state.graph.up, 2, "the entry keeps the levels it was left with");
+        assert!(!state.graph.done_unfolded, "the entry keeps the folds it was left with");
         state.update(Msg::Forward);
         assert_eq!(state.view, View::Item("c".into()));
         state.update(Msg::Forward);
@@ -1514,6 +1615,110 @@ mod tests {
         assert!(state.graph_collapsed);
         state.update(Msg::Levels { up: 0, down: -1 });
         assert_eq!(state.graph.down, 1, "never below one");
+        assert_eq!(state.history.len(), 3, "and no step for nothing");
+    }
+
+    /// a ← b ← c ← d ← e: d is two levels from either end of it.
+    fn chain() -> State {
+        use crate::queue::tests::open;
+        let (mut state, _) = State::new(Some(dir()));
+        let s = crate::graph::tests::snap(
+            vec![
+                open("a", "now", 1, &[]),
+                open("b", "now", 2, &["a"]),
+                open("c", "now", 3, &["b"]),
+                open("d", "now", 4, &["c"]),
+                open("e", "now", 5, &["d"]),
+            ],
+            vec![],
+            vec![],
+        );
+        done(&mut state, 1, Ok(s));
+        visit(&mut state, "d");
+        state
+    }
+
+    #[test]
+    fn a_depth_change_is_one_history_step_that_back_undoes() {
+        let mut state = chain();
+        assert_eq!(state.history.len(), 2);
+        state.update(Msg::Levels { up: 1, down: 0 });
+        assert_eq!((state.history.len(), state.at), (3, 2), "the first change pushes");
+        assert!(state.history[2].expanded);
+        assert_eq!(state.graph.up, 2);
+        state.update(Msg::Levels { up: 1, down: 0 });
+        assert_eq!(state.history.len(), 3, "later ones change it in place");
+        assert_eq!(state.graph.up, graph::ALL, "every level, kept as all");
+        state.update(Msg::Levels { up: 1, down: 0 });
+        assert_eq!(state.graph.up, graph::ALL, "no further than all");
+
+        state.update(Msg::Back);
+        assert_eq!((state.view.clone(), state.graph.up), (View::Item("d".into()), 1));
+        state.update(Msg::Forward);
+        assert_eq!(state.graph.up, graph::ALL, "Forward re-expands");
+        state.update(Msg::Escape);
+        assert_eq!((state.at, state.graph.up), (1, 1), "Esc is Back");
+        state.update(Msg::Escape);
+        assert_eq!(state.view, View::Queue);
+    }
+
+    #[test]
+    fn a_change_after_back_pushes_a_fresh_step_in_place_of_the_old() {
+        let mut state = chain();
+        state.update(Msg::ShowAll { up: true });
+        let old = state.history[2].id;
+        state.update(Msg::Back);
+        state.update(Msg::Levels { up: 1, down: 0 });
+        assert_eq!(state.history.len(), 3);
+        assert_ne!(state.history[2].id, old, "the old Forward step is gone");
+        assert_eq!(state.graph.up, 2);
+        state.update(Msg::Levels { up: 0, down: 1 });
+        assert_eq!(state.graph.up, 2, "one level down is all there is: nothing changes");
+    }
+
+    #[test]
+    fn taking_away_back_to_the_default_returns_to_it() {
+        let mut state = chain();
+        state.update(Msg::Levels { up: 1, down: 0 });
+        state.update(Msg::Levels { up: -1, down: 0 });
+        assert_eq!((state.history.len(), state.at), (2, 1), "the step is gone");
+        assert!(!state.history[1].expanded);
+        assert_eq!(state.graph.up, 1);
+    }
+
+    #[test]
+    fn a_depth_change_folds_every_column_and_the_folds_travel_together() {
+        let mut state = chain();
+        state.update(Msg::ShowColumn(-1));
+        assert!(state.graph.full.contains(&-1));
+        state.update(Msg::ShowColumn(-1));
+        assert!(state.graph.full.is_empty(), "show fewer folds it again");
+        state.update(Msg::ShowColumn(-1));
+        state.update(Msg::ShowAll { up: true });
+        assert!(state.graph.full.is_empty());
+        state.update(Msg::ToggleDone);
+        assert!(state.history[1].graph.done_unfolded, "the default unfolds with it");
+        state.update(Msg::Back);
+        assert!(state.graph.done_unfolded);
+        state.update(Msg::ToggleDone);
+        assert!(!state.history[2].graph.done_unfolded, "and the expanded copy");
+    }
+
+    #[test]
+    fn all_up_stays_all_when_the_roadmap_grows() {
+        let mut state = chain();
+        state.update(Msg::ShowAll { up: true });
+        let mut s = state.snapshot.clone().unwrap();
+        s.items[0].depends_on = vec!["z".into()];
+        s.items.push(crate::queue::tests::open("z", "now", 6, &[]));
+        let s = crate::graph::tests::snap(s.items, vec![], vec![]);
+        state.update(Msg::Reload);
+        let g = state.generation;
+        done(&mut state, g, Ok(s));
+        assert_eq!(state.graph.up, graph::ALL);
+        let graph = state.graph().unwrap();
+        assert!(graph.position("further-up").is_none(), "no end card at all");
+        assert!(graph.position("i:z").is_some());
     }
 
     fn with_milestones(state: &mut State) {
@@ -1561,10 +1766,7 @@ mod tests {
         state.update(Msg::MoveMilestone(Step::End));
         state.update(Msg::Visit(Node::Milestone("v1".into())));
         assert_eq!(state.view, View::Milestone("v1".into()));
-        assert_eq!(
-            state.graph.up,
-            graph::depth(state.snapshot.as_ref().unwrap(), &Node::Milestone("v1".into()), true)
-        );
+        assert_eq!(state.graph.up, graph::ALL);
         assert_eq!(state.milestone_page().unwrap().summary.id, "v1");
         state.update(Msg::Back);
         assert_eq!(state.view, View::Milestones);

@@ -71,6 +71,15 @@ pub struct UiState {
     /// The graph's centre and columns as last drawn; a change re-centres
     /// its scroll.
     pub graph_shape: String,
+    /// After an end card opened every level: its column, where it sat in
+    /// the window, and whether the keyboard did it. The first new column
+    /// lands there, and the keyboard's focus with it.
+    pub graph_anchor: Option<(i32, f32, bool)>,
+    /// The graph's sideways scroll, as of the last frame, and how far it
+    /// can go: the edge bands show what is past the window.
+    pub graph_scroll: Option<graph::GraphScroll>,
+    /// A band was clicked: scroll the graph to this offset next frame.
+    pub graph_scroll_to: Option<f32>,
     /// Each history entry's scroll offset, by entry id.
     pub scroll: std::collections::HashMap<u64, f32>,
     /// The entry drawn last frame; a change restores the new one's scroll.
@@ -337,8 +346,15 @@ pub fn draw(ui: &mut egui::Ui, state: &State, view: &mut UiState, cx: &Context) 
     queue::picker(ui.ctx(), state, view, &mut actions);
     // A new centre takes the focus, so the arrows work at once.
     for action in &actions {
-        if let Action::Msg(Msg::Visit(node)) = action {
-            view.graph_focus = Some(node.key());
+        match action {
+            Action::Msg(Msg::Visit(node)) => view.graph_focus = Some(node.key()),
+            // Back from an expanded graph: to the end card that opened it.
+            Action::Msg(Msg::Back | Msg::Escape) if state.history[state.at].expanded && !state.raw_frontmatter => {
+                let base = &state.history[state.at - 1].graph;
+                let word = if state.graph.up != base.up { "up" } else { "down" };
+                view.graph_focus = Some(format!("further-{word}"));
+            }
+            _ => {}
         }
     }
     if let Some(text) = &mut view.open_path {

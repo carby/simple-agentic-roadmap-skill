@@ -72,13 +72,43 @@ pub fn root(state: &State) -> usize {
         .unwrap_or(0)
 }
 
-fn crumb_label(entry: &Entry) -> String {
-    match &entry.view {
-        View::Queue => "Queue".into(),
-        View::Milestones => "Milestones".into(),
-        View::Item(id) => id.clone(),
-        View::Milestone(m) => format!("◆ {m}"),
+/// A crumb's text. An expanded graph's crumb says how it differs from its
+/// page's default, "x · 2 up" or "◆ v1 · all up · 2 down"; a long id is cut
+/// to keep that.
+fn crumb_label(history: &[Entry], index: usize) -> String {
+    let entry = &history[index];
+    let cut = |id: &str| {
+        if id.chars().count() > 24 {
+            format!("{}…", id.chars().take(23).collect::<String>())
+        } else {
+            id.to_string()
+        }
+    };
+    let (name, long) = match &entry.view {
+        View::Queue => return "Queue".into(),
+        View::Milestones => return "Milestones".into(),
+        View::Item(id) => (id.clone(), cut(id)),
+        View::Milestone(m) => (format!("◆ {m}"), format!("◆ {}", cut(m))),
+    };
+    if !entry.expanded || index == 0 {
+        return name;
     }
+    let base = &history[index - 1].graph;
+    let depth = |n: usize| {
+        if n == crate::graph::ALL {
+            "all".to_string()
+        } else {
+            n.to_string()
+        }
+    };
+    let mut parts = vec![long];
+    if entry.graph.up != base.up {
+        parts.push(format!("{} up", depth(entry.graph.up)));
+    }
+    if entry.graph.down != base.down {
+        parts.push(format!("{} down", depth(entry.graph.down)));
+    }
+    parts.join(" · ")
 }
 
 /// The breadcrumb, where the item is in the queue, and back and forward.
@@ -102,22 +132,25 @@ pub fn toolbar(ui: &mut egui::Ui, state: &State, actions: &mut Vec<Action>) {
         // Its root (the overview the trail started from), then the last
         // three crumbs.
         let root = root(state);
-        let trail: Vec<usize> = (root..=state.at).collect();
+        // A page and its expanded copy are one crumb, the copy's.
+        let trail: Vec<usize> = (root..=state.at)
+            .filter(|&i| !(i < state.at && state.history[i + 1].expanded))
+            .collect();
         let shown: Vec<usize> = if trail.len() <= 4 {
-            trail
+            trail.clone()
         } else {
-            std::iter::once(root).chain(state.at - 2..=state.at).collect()
+            std::iter::once(trail[0])
+                .chain(trail[trail.len() - 3..].iter().copied())
+                .collect()
         };
         for (n, &index) in shown.iter().enumerate() {
             if n > 0 {
-                let gap = if index > shown[n - 1] + 1 {
-                    " › … › "
-                } else {
-                    " › "
-                };
+                let skipped = trail.iter().position(|&i| i == index)
+                    != trail.iter().position(|&i| i == shown[n - 1]).map(|p| p + 1);
+                let gap = if skipped { " › … › " } else { " › " };
                 ui.label(RichText::new(gap).color(palette::FAINT));
             }
-            let label = crumb_label(&state.history[index]);
+            let label = crumb_label(&state.history, index);
             if index == state.at {
                 ui.label(RichText::new(label).font(mono(12.0)).color(palette::TEXT).strong());
             } else if ui.link(RichText::new(label).font(mono(12.0))).clicked() {
