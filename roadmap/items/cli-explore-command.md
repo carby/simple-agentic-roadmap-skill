@@ -1,9 +1,10 @@
 +++
-id = "explore-command"
+id = "cli-explore-command"
 title = "An explore command that turns a fuzzy problem into roadmap items"
-bucket = "next"
-rank = 2
+bucket = "now"
+rank = 8
 filed = 2026-10-23
+updated = 2026-12-04
 +++
 
 OpenSpec's `/opsx:explore` is a thinking partner for when you don't know yet what to build. It reads the code, weighs options and shapes a plan before `/opsx:propose`. The roadmap has nothing like it: `new` assumes the problem is already understood well enough to give it an id, a title and a bucket.
