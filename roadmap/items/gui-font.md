@@ -19,3 +19,5 @@ The choice lasts for one launch, because the GUI keeps no state outside roadmap/
 Remembering the choice between runs would need a decision to allow GUI preferences outside roadmap/, and is out of scope here.
 
 Done looks like: the flags, the environment variables and the zoom keys work; a font that fails to load falls back with a warning; gui/README.md documents them; and the parsing and the fallback are unit-tested.
+
+Trial line for CI.
