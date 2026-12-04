@@ -156,8 +156,7 @@ jobs:
           check it against SHA256SUMS, and what each platform needs:
           [Installing](https://github.com/${GITHUB_REPOSITORY}/blob/${TAG}/gui/README.md#installing).
 
-          The binaries are unsigned. On Windows a console window opens beside
-          the GUI, and a \`node\` started through \`npx\` can outlive a timeout.
+          The binaries are unsigned.
           EOF
       - name: Create the release, then publish it
         run: |
