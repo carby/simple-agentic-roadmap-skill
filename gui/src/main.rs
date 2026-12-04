@@ -3,6 +3,7 @@
 //! never commits.
 
 //! trial
+//! trial 2
 // A GUI program on Windows, so no console window opens beside it; see
 // console.rs for how --help still prints in a terminal.
 #![cfg_attr(windows, windows_subsystem = "windows")]
