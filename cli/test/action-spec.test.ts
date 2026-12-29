@@ -1,11 +1,14 @@
 // Which package the GitHub Action runs: the input, then the repo's lockfile
 // pin, then a plain semver range from its package.json, then the version its
-// roadmap.toml pins, then its own version.
+// roadmap.toml pins, then its own version. The action installs it in a folder
+// of its own, so a path in the input is resolved against the repo.
 
 import assert from "node:assert/strict";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { copyFileSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, test } from "node:test";
+import { fileURLToPath } from "node:url";
 // @ts-expect-error: a plain .mjs script with no type declarations
 import { NAME, resolveSpec } from "../scripts/action-spec.mjs";
 import { each, tempDir } from "./helpers.ts";
@@ -26,7 +29,58 @@ const dev = (range: string) => ({ devDependencies: { [NAME]: range } });
 test("the package input wins", () => {
   const [repo, action] = setup({ "package.json": dev("^2.1.0") });
 
-  assert.deepEqual(resolveSpec(repo, action, " ./pkg.tgz "), ["./pkg.tgz", "the package input"]);
+  assert.deepEqual(resolveSpec(repo, action, " ./pkg.tgz "), [join(repo, "pkg.tgz"), "the package input"]);
+});
+
+describe("a path in the package input is resolved against the repo", () => {
+  each([
+    ["./pkg.tgz", "pkg.tgz"],
+    ["../pkg.tgz", "../pkg.tgz"],
+    ["./cli", "cli"],
+    [".", "."],
+    ["..", ".."],
+    ["pkg.tgz", "pkg.tgz"],
+    ["pkg.tar.gz", "pkg.tar.gz"],
+    ["build/out/pkg.tgz", "build/out/pkg.tgz"],
+    [".artifacts/pkg.tgz", ".artifacts/pkg.tgz"],
+    ["pkg.TGZ", "pkg.TGZ"],
+  ])("%s", (input, path) => {
+    const [repo, action] = setup({});
+
+    assert.equal(resolveSpec(repo, action, input)[0], join(repo, path));
+  });
+
+  each([
+    ["file:pkg.tgz", "pkg.tgz"],
+    ["file:./pkg.tgz", "pkg.tgz"],
+    ["file:../pkg.tgz", "../pkg.tgz"],
+  ])("%s", (input, path) => {
+    const [repo, action] = setup({});
+
+    assert.equal(resolveSpec(repo, action, input)[0], `file:${join(repo, path)}`);
+  });
+});
+
+describe("any other package input is left as it is", () => {
+  each([
+    [`${NAME}@3.0.0`],
+    ["@me/roadmap"],
+    ["/abs/pkg.tgz"],
+    ["file:/abs/pkg.tgz"],
+    ["file:///abs/pkg.tgz"],
+    ["~/a/pkg.tgz"],
+    ["file:~/pkg.tgz"],
+    ["https://example.com/pkg.tgz"],
+    ["git+file:///abs/repo"],
+    ["github:carby/simple-agentic-roadmap-skill"],
+    ["carby/simple-agentic-roadmap-skill"],
+    // npm reads one folder and a name as a GitHub repo, not as a file.
+    ["carby/pkg.tgz"],
+  ])("%s", (input) => {
+    const [repo, action] = setup({});
+
+    assert.equal(resolveSpec(repo, action, input)[0], input);
+  });
 });
 
 test("a v3 lockfile pins the exact version", () => {
@@ -74,6 +128,10 @@ describe("package.json's range is used only when it is plain semver", () => {
     ["file:../roadmap", `${NAME}@2.0.0`],
     ["github:carby/simple-agentic-roadmap-skill", `${NAME}@2.0.0`],
     ["npm:other@1", `${NAME}@2.0.0`],
+    // npm takes these for folders.
+    [".1", `${NAME}@2.0.0`],
+    [" .1", `${NAME}@2.0.0`],
+    ["..x", `${NAME}@2.0.0`],
   ])("%s", (range, spec) => {
     const [repo, action] = setup({ "package.json": dev(range) });
 
@@ -116,4 +174,21 @@ test("package.json beats roadmap.toml, and a commented pin counts for nothing", 
   const [bare, own] = setup({});
   withToml(bare, '# version = "x.y.z"\n');
   assert.deepEqual(resolveSpec(bare, own), [`${NAME}@2.0.0`, "the action's own version"]);
+});
+
+// Printing nothing and exiting 0 would leave the action with no package to run.
+test("the script answers from a path with a space, and through a symlink", () => {
+  const [repo, action] = setup({});
+  const spaced = join(tempDir(), "a folder");
+  mkdirSync(spaced);
+  const script = join(spaced, "action-spec.mjs");
+  copyFileSync(fileURLToPath(new URL("../scripts/action-spec.mjs", import.meta.url)), script);
+  const link = join(spaced, "link.mjs");
+  symlinkSync(script, link);
+
+  for (const path of [script, link]) {
+    const run = spawnSync(process.execPath, [path, repo, action], { encoding: "utf8" });
+
+    assert.equal(run.stdout.trim(), `${NAME}@2.0.0`, path);
+  }
 });

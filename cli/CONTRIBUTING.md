@@ -97,7 +97,8 @@ hand. It has these jobs:
 - `action`: runs the client-side check the way a consuming repo does, through
   `uses: ./`, with this commit packed into a tarball and passed as the action's
   `package` input. It checks the fixture, and it checks this repo's own
-  `roadmap/` with `--base`.
+  `roadmap/` with `--base`. In between, it plants files at the workspace root
+  that the action must not run, and removes them again.
 - `gui-delivery`: the GUI's binaries, on master and on a run started by hand.
 - `ci`: the gate. It fails when a job it needs failed or was cancelled, and
   a skipped job counts as passed. Besides CodeQL, it is the only check the
