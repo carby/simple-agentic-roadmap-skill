@@ -48,15 +48,16 @@ work is done. **Close it in the same branch as the code**, so it moves to
 5. [Show what is left before an item can close](items/closing-checklist.md) — filed 2026-12-29
 6. [Break the shared CI into implementation items](items/ci-breakdown.md) — filed 2026-12-29<br>  **Due for:** Shared CI: this repo merges and releases through check, gate and delivery (2027-02-28)<br>  **Depends on:** [Give the working copy a -dev version between releases](items/dev-version.md)
 
-### Next (7)
+### Next (8)
 
-1. [Survey OpenSpec's CLI commands for ones the roadmap lacks](items/openspec-command-parity.md) — filed 2026-10-23<br>  **Depends on:** [Install and upgrade the skill through an npm package, like OpenSpec](archive/npm-installer.md) (shipped)
-3. [Bare roadmap prints its help, not an error](items/help-without-command.md) — filed 2026-11-24
-4. [Say when a global roadmap hands off to the pinned copy, and allow skipping it](items/handoff-override.md) — filed 2026-11-24
-5. [check fails on a --dir that holds no roadmap](items/check-missing-dir.md) — filed 2026-11-26<br>  **Depends on:** [A versioned JSON read interface a GUI can drive](archive/gui-read-interface.md) (shipped)
-6. [Choose the GUI's font and text size](items/gui-font.md) — filed 2026-11-26<br>  **Depends on:** [The GUI's frame in gui/: open a repo's roadmap through the CLI](archive/gui-scaffold.md) (shipped)
-7. [Evals for how an agent uses the skill, not just for the script](items/agent-behaviour-evals.md) — filed 2026-09-25
-8. [An explore command that turns a fuzzy problem into roadmap items](items/cli-explore-command.md) — filed 2026-10-23
+1. [Explore a plugin system, with TRLC requirements as the first plugin](items/plugin-breakdown.md) — filed 2026-12-29
+2. [Survey OpenSpec's CLI commands for ones the roadmap lacks](items/openspec-command-parity.md) — filed 2026-10-23<br>  **Depends on:** [Install and upgrade the skill through an npm package, like OpenSpec](archive/npm-installer.md) (shipped)
+4. [Bare roadmap prints its help, not an error](items/help-without-command.md) — filed 2026-11-24
+5. [Say when a global roadmap hands off to the pinned copy, and allow skipping it](items/handoff-override.md) — filed 2026-11-24
+6. [check fails on a --dir that holds no roadmap](items/check-missing-dir.md) — filed 2026-11-26<br>  **Depends on:** [A versioned JSON read interface a GUI can drive](archive/gui-read-interface.md) (shipped)
+7. [Choose the GUI's font and text size](items/gui-font.md) — filed 2026-11-26<br>  **Depends on:** [The GUI's frame in gui/: open a repo's roadmap through the CLI](archive/gui-scaffold.md) (shipped)
+8. [Evals for how an agent uses the skill, not just for the script](items/agent-behaviour-evals.md) — filed 2026-09-25
+9. [An explore command that turns a fuzzy problem into roadmap items](items/cli-explore-command.md) — filed 2026-10-23
 
 ### Later (3)
 
