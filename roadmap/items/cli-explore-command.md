@@ -2,7 +2,7 @@
 id = "cli-explore-command"
 title = "An explore command that turns a fuzzy problem into roadmap items"
 bucket = "next"
-rank = 8
+rank = 9
 filed = 2026-10-23
 updated = 2026-12-29
 +++
