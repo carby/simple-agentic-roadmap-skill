@@ -38,6 +38,7 @@ Done when:
 - every release from 2.0.0 on works as a pin, with the same results as before.
 - a repo with a range, a private mirror or its own `package` works, or gets a message that says what to do instead. The changelog says what changed.
 - docs/ci.md says where the file comes from and how it is checked.
+- `.github/ci-areas.sh`, its test and the table in cli/CONTRIBUTING.md run CI's `action` job for every file it reads. If it starts to build with `stage-zip.mjs`, that adds `cli/SKILL.md`, `cli/references/`, `cli/assets/` and `cli/LICENSE`, which don't run it since [ci-test-areas](../archive/ci-test-areas.md).
 
 ## Test plan
 
