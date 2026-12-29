@@ -86,42 +86,62 @@ The tests fail until all four are done.
 
 `.github/workflows/ci.yml` runs on pull requests, on pushes to master and by
 hand. It has these jobs:
-- `cli`: lint, types and the test suite above, then the CLI bundled the way
-  `roadmap.zip` carries it, run against this repo's roadmap and the fixture.
-  It runs twice: `latest` on the newest Node 22, and `floor`, where the tests
-  that run the CLI as a subprocess, and the bundle, run on Node 22.0.0, the
-  oldest that `engines` allows.
+- `changes`: decides which of the others run, and finds the last green run.
+- `quick`, on every run: `docs.test.ts`, which reads files from almost every
+  area, the tests of CI's own scripts and workflow (`.github/*.test.mjs`),
+  actionlint, and shellcheck on `.github/*.sh`.
+- `cli`: lint, types and every test but `docs.test.ts`, then the CLI bundled
+  the way `roadmap.zip` carries it, run against the fixture. It runs twice:
+  `latest` on the newest Node 22, and `floor`, where the tests that run the CLI
+  as a subprocess, and the bundle, run on Node 22.0.0, the oldest that
+  `engines` allows.
 - `gui`: the GUI's format, lint, build and tests on Linux, with the CLI built
-  from the same commit. It checks out without the root's `roadmap/`, and runs
-  the tests that need the CLI too (`--include-ignored`).
+  from the same commit, the tests that need it included (`--include-ignored`).
 - `gui-platforms`: the GUI's tests on macOS and Windows, without the real CLI.
 - `action`: runs the client-side check the way a consuming repo does, through
   `uses: ./`, with this commit packed into a tarball and passed as the action's
   `package` input. It checks the fixture, and it checks this repo's own
   `roadmap/` with `--base`. In between, it plants files at the workspace root
   that the action must not run, and removes them again.
-- `gui-delivery`: the GUI's binaries, on master and on a run started by hand.
-- `ci`: the gate. It fails when a job it needs failed or was cancelled, and
-  a skipped job counts as passed. Besides CodeQL, it is the only check the
-  master ruleset requires. `gui-platforms` isn't part of it, so a macOS
-  runner that never comes can't block a merge.
+- `gui-delivery`: the GUI's binaries, on master and on a run started by hand,
+  when `gui-platforms` ran and it and `gui` passed.
+- `ci`: the gate. `changes` and `quick` must pass, and `cli`, `gui` and
+  `action` must pass when their paths changed and be skipped when they didn't.
+  Besides CodeQL, it is the only check the master ruleset requires.
+  `gui-platforms` isn't part of it, so a macOS runner that never comes can't
+  block a merge.
 
-A pull request runs only the jobs its paths need. The `changes` job decides
-through `.github/ci-areas.sh`, which follows what each job reads:
+Besides `quick`, a change runs only the jobs its paths need, by the map in
+`.github/ci-areas.sh`, which follows what each job reads. The first line that
+matches wins:
 
 | A change to | Runs |
 |---|---|
-| `cli/`, `biome.json` | `cli`, `gui`, `action` |
-| `action.yml` | `cli`, `action` |
-| `LICENSE`, `CLAUDE.md` (the CLI's tests read them) | `cli` |
+| `cli/docs/`, `cli/README.md`, `cli/CHANGELOG.md`, `cli/CONTRIBUTING.md`, `cli/LICENSE`, `LICENSE`, `CLAUDE.md`, `gui/README.md`, `README.md`, `.gitignore`, `.gitattributes`, `.claude/`, `release.yml`, `gui-release.yml` | nothing more |
+| `cli/SKILL.md`, `cli/references/`, `cli/assets/`, `biome.json` | `cli` |
+| the rest of `cli/` | `cli`, `gui`, `action` |
 | `gui/` | `gui`, `gui-platforms` |
-| `roadmap/` | `action` |
-| `README.md`, `.gitignore`, `.gitattributes`, `.claude/` | nothing |
-| anything else, `.github/` included | everything |
+| `roadmap/`, `action.yml` | `action` |
+| anything else, `ci.yml` and the scripts in `.github/` included, or no path at all | everything |
 
-When a job starts reading another part of the repo, add it to the script, to
-this table, and to the job's `sparse-checkout` if it has one. A push to
-master and a run started by hand run everything. A branch without a pull request gets CI by hand:
+What the paths are compared with (`.github/ci-changes.sh`):
+- A pull request: the branch it merges into, so its own changes.
+- A push to master: the last commit of master that a whole run passed, not the
+  previous push. Otherwise a push that breaks something is hidden by a green
+  one after it that doesn't touch it. If there is no such run, or it can't be
+  looked up, everything runs. The append-only check compares with the same
+  commit, and fails when the lookup did: re-run all jobs.
+- A run started by hand: everything.
+
+When a job starts reading another part of the repo, change all three: the map
+in `ci-areas.sh`, the table above, and the job's `sparse-checkout` if it has
+one. `cli`, `gui` and `gui-platforms` check out only what the map gives them,
+so a test that reads more fails, and `.github/ci-workflow.test.mjs` fails when
+a checkout and the map disagree. A new path at the root runs everything until
+it is mapped, and `.github/ci-areas.test.mjs` fails until it is mapped or
+listed there.
+
+A branch without a pull request gets CI by hand:
 
 ```bash
 gh workflow run ci.yml --ref <branch>
