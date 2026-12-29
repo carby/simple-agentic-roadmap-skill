@@ -51,3 +51,5 @@ Done when:
 - each question above is answered, here or as a decision in decisions.md where it cuts across items.
 - the implementation items are filed, each small enough to ship on its own and due for the shared-ci milestone, in buckets agreed with the product owner. Check and gate come before delivery. They include the changes to CLAUDE.md's workflow and to cli/CONTRIBUTING.md's release steps.
 - it is settled which work happens in the new project's repo, and how this roadmap tracks it, since `depends_on` can't name an item in another repo.
+
+Trial.
