@@ -209,6 +209,19 @@ export function splice(text: string, begin: string, end: string, block: string, 
   return text.slice(0, span[0]) + block + text.slice(span[1]);
 }
 
+/** What opened the index before 3.2.0: a Mermaid chart, or a line saying why
+ * there was none. A label's backticks were escaped, so the first fence ends it. */
+const OLD_CHART =
+  /^(<!--.*?-->\n\n)(?:```mermaid\nflowchart LR\n[^`]*\n```|\*No open item depends on another[^\n]*, so there is no chart\.\*)\n\n/;
+
+/** `text` without the chart an older release put at the top of the index, so
+ * `check` still accepts a README that `index` hasn't rewritten since. The
+ * chart itself isn't checked; the list below it is. */
+function withoutOldChart(text: string): string {
+  const span = blockSpan(text, INDEX_BEGIN, INDEX_END);
+  return span ? text.slice(0, span[0]) + text.slice(span[0]).replace(OLD_CHART, "$1") : text;
+}
+
 function generatedTargets(rm: Roadmap, items: Item[], archived: Item[]): [string, string, string, string][] {
   return [
     [rm.readme, INDEX_BEGIN, INDEX_END, renderIndex(items, archived, rm.milestones)],
@@ -226,7 +239,8 @@ export function generatedProblems(rm: Roadmap, items: Item[], archived: Item[]):
     const text = readText(path);
     let stale: boolean;
     try {
-      stale = text !== splice(text, begin, end, block, path);
+      const updated = splice(text, begin, end, block, path);
+      stale = text !== updated && !(path === rm.readme && withoutOldChart(text) === updated);
     } catch (exc) {
       if (!(exc instanceof UsageError)) throw exc;
       problems.push(new Problem(path, "generated", `markers not found; expected ${begin} ... ${end}`));
