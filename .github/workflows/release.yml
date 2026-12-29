@@ -63,6 +63,8 @@ jobs:
       - run: npm ci
       - name: Publish, unless this version is on npm already
         run: |
+          # The `${...}` in single quotes is JavaScript's, not the shell's.
+          # shellcheck disable=SC2016
           spec="$(node -p 'const p = require("./package.json"); `${p.name}@${p.version}`')"
           if npm view "$spec" version >/dev/null 2>&1; then
             echo "$spec is already on npm; nothing to publish"

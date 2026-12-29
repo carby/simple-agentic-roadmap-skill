@@ -37,6 +37,7 @@ What a change runs, besides quick:
 Decided while planning it, with a devops and a tester review:
 - **No finer jobs.** Splitting the GUI's unit tests from its real-CLI tests, or the action from the roadmap check, costs more in setup than it saves.
 - **Master compares with its last green run**, not with the previous push. Otherwise a push that breaks the GUI is hidden by a green push after it that only touches the roadmap. Green means the whole run, platforms and release builds included, from a push to master or a run started by hand there, on an ancestor of the commit. So when no macOS runner comes for a GUI change, the pushes after it run the GUI's jobs again until one is green. That is accepted: counting only the required gate would hide a real macOS or Windows failure.
+- **The append-only check compares with the last green run too**, on master. It compared with the commit before, so a push that rewrote the archive went red once and the next push hid it. Now master stays red until the rewrite is undone.
 - **No weekly full run.** A run started by hand still runs everything.
 
 If [action-single-file](action-single-file.md) ships first, check which files the action job's build reads: `stage-zip.mjs` reads `cli/SKILL.md`, `cli/references/`, `cli/assets/` and `cli/LICENSE`, which don't run action above.
@@ -48,12 +49,13 @@ Done when:
 - the `ci` gate, which the master ruleset requires, needs quick too.
 - a failed diff fails the gate, and an empty one runs everything.
 - the cli, gui and platforms jobs check out the repo without the paths that the map says they don't read, as the gui job does for `roadmap/`, so a test that starts reading another area fails in the pull request that adds it. Platforms keeps `cli/test/fixtures/json-schema-1.json`, whose changes the Linux gui job covers. The action job checks out everything: the roadmap check looks up files that items name all over the repo, and quick runs that check on every change.
+- on master, the append-only check covers everything since the last green run.
 - cli/CONTRIBUTING.md has the new map.
 
 ## Test plan
 
 - [ ] The table test covers every line of the map, a path that isn't listed, several paths at once, an empty diff, and a Markdown file in the GUI's fixtures (automated)
-- [ ] A diff against a commit that doesn't exist fails the `changes` job (by hand)
+- [ ] A diff against a commit that doesn't exist fails the `changes` job's script, and a failed `changes` fails the gate (automated)
 - [ ] The choice of what master compares with is tested for: no green run, a red run in between, and a run from another branch (automated)
 - [ ] A trial pull request per area runs the jobs the map says, and one where only quick fails can't be merged (by hand)
-- [ ] On master, a push that only touches `roadmap/`, after a green run, runs only quick and action (by hand)
+- [ ] After the merge, so after this item closes: on master, a push that only touches `roadmap/`, after a green run, runs only quick and action (by hand)

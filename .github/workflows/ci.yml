@@ -1,8 +1,8 @@
 name: CI
 
-# A pull request runs only the jobs its paths need (see `changes`), and once:
-# branches other than master run CI through their pull request, or by hand.
-# A push to master runs everything.
+# A pull request and a push to master run `quick`, plus the jobs that their
+# paths need (see `changes`). A run by hand runs everything. Branches other
+# than master get CI through their pull request, or by hand.
 on:
   push:
     branches: [master]
@@ -27,11 +27,15 @@ defaults:
     working-directory: cli
 
 jobs:
-  # Which jobs this run needs. A pull request's paths decide, through
-  # .github/ci-areas.sh, from the merge commit against its first parent:
-  # exactly what the pull request changes. Any other run needs everything.
+  # Which jobs this run needs, from .github/ci-changes.sh: a pull request's
+  # own paths, on a push to master everything changed since the last green
+  # run (`green`), and everything on a run by hand.
   changes:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # To look up the last green run.
+      actions: read
     defaults:
       run:
         working-directory: .
@@ -40,22 +44,53 @@ jobs:
       gui: ${{ steps.areas.outputs.gui }}
       platforms: ${{ steps.areas.outputs.platforms }}
       action: ${{ steps.areas.outputs.action }}
+      green: ${{ steps.areas.outputs.green }}
     steps:
+      # The whole history: the last green run can be far back.
       - uses: actions/checkout@v7
         with:
-          fetch-depth: 2
+          fetch-depth: 0
       - id: areas
         env:
-          EVENT: ${{ github.event_name }}
-        run: |
-          if [ "$EVENT" = pull_request ] && git rev-parse -q --verify HEAD^1 >/dev/null; then
-            git diff --no-renames --name-only HEAD^1 HEAD | .github/ci-areas.sh >> "$GITHUB_OUTPUT"
-          else
-            echo "$EVENT: every job runs"
-            printf 'cli=true\ngui=true\nplatforms=true\naction=true\n' >> "$GITHUB_OUTPUT"
-          fi
+          GH_TOKEN: ${{ github.token }}
+        run: .github/ci-changes.sh
 
-  # The CLI in cli/: its test suite, the template, SKILL.md and the docs.
+  # What any change can break, so it always runs: docs.test.ts, which reads
+  # files from almost every area, the tests of CI's own scripts, and the
+  # linters for the workflows and the shell scripts.
+  quick:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: cli/package-lock.json
+      - run: npm ci
+      - run: node --test --test-reporter=spec test/docs.test.ts
+      # Named one by one: a glob that matches nothing passes.
+      - name: The tests of CI itself
+        working-directory: .
+        run: >-
+          node --test --test-reporter=spec
+          .github/ci-areas.test.mjs
+          .github/ci-changes.test.mjs
+          .github/ci-workflow.test.mjs
+      - name: actionlint
+        working-directory: .
+        run: |
+          tgz="$RUNNER_TEMP/actionlint.tar.gz"
+          curl -fsSL --retry 3 --retry-all-errors -o "$tgz" https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz
+          echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  $tgz" | sha256sum -c -
+          tar -xzf "$tgz" -C "$RUNNER_TEMP" actionlint
+          "$RUNNER_TEMP/actionlint"
+      # The runner's own shellcheck, so an image update can change what it says.
+      - name: shellcheck
+        working-directory: .
+        run: shellcheck .github/*.sh
+
+  # The CLI in cli/: its test suite, but for docs.test.ts, which quick runs.
   # The test files are TypeScript, which Node runs only from 22.18, so they
   # always run on the newest 22. On `floor`, every test that runs the CLI as a
   # subprocess runs it on Node 22.0.0 instead, the oldest that package.json's
@@ -70,7 +105,19 @@ jobs:
         runtime: [latest, floor]
     name: cli (${{ matrix.runtime }})
     steps:
+      # Only what the map in ci-areas.sh says runs this job, so that a test
+      # that starts reading anything else fails in the change that adds it.
       - uses: actions/checkout@v7
+        with:
+          sparse-checkout: |
+            /cli/
+            !/cli/docs/
+            !/cli/README.md
+            !/cli/CHANGELOG.md
+            !/cli/CONTRIBUTING.md
+            !/cli/LICENSE
+            /biome.json
+          sparse-checkout-cone-mode: false
       - if: matrix.runtime == 'floor'
         uses: actions/setup-node@v7
         with:
@@ -86,12 +133,17 @@ jobs:
       - run: npm ci
       - run: npx biome ci .
       - run: npx tsc --noEmit
-      - run: npm test
+      - run: npm run build
+      # An empty list fails, where `node --test` alone would find its own.
+      - name: Every test but docs.test.ts
+        shell: bash
+        run: |
+          shopt -s extglob failglob
+          node --test --test-reporter=spec test/!(docs).test.ts
       - name: The bundled CLI that roadmap.zip carries runs
         run: |
           npm run bundle
           "${ROADMAP_TEST_NODE:-node}" --version
-          "${ROADMAP_TEST_NODE:-node}" build/roadmap.mjs check --dir ../roadmap
           "${ROADMAP_TEST_NODE:-node}" build/roadmap.mjs check --dir test/fixtures/valid/roadmap
 
   # The GUI in gui/: format, lint, build and test with the toolchain that
@@ -105,13 +157,22 @@ jobs:
       run:
         working-directory: gui
     steps:
-      # Everything but the root's roadmap/. A change to it skips this job, so
-      # no GUI test may read it, and one that does fails here.
+      # Only what the map in ci-areas.sh says runs this job, as in cli: the
+      # GUI, and what it takes to build and run the CLI.
       - uses: actions/checkout@v7
         with:
           sparse-checkout: |
-            /*
-            !/roadmap/
+            /gui/
+            !/gui/README.md
+            /cli/
+            !/cli/SKILL.md
+            !/cli/references/
+            !/cli/assets/
+            !/cli/docs/
+            !/cli/README.md
+            !/cli/CHANGELOG.md
+            !/cli/CONTRIBUTING.md
+            !/cli/LICENSE
           sparse-checkout-cone-mode: false
       - name: Install the pinned Rust toolchain
         run: rustup toolchain install
@@ -157,7 +218,15 @@ jobs:
         working-directory: gui
         shell: bash
     steps:
+      # The GUI alone, plus the one file of the CLI's that these tests read.
+      # A change to that file runs the gui job, which reads it too.
       - uses: actions/checkout@v7
+        with:
+          sparse-checkout: |
+            /gui/
+            !/gui/README.md
+            /cli/test/fixtures/json-schema-1.json
+          sparse-checkout-cone-mode: false
       - name: Install the pinned Rust toolchain
         run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
@@ -166,13 +235,15 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/master' }}
       - run: cargo test --locked
 
-  # Delivery: once the gate is green on master, the GUI's release build for
-  # each platform, kept as a workflow artifact so it can be tried without
-  # Rust. Branches and pull requests get binaries only from a run started
-  # by hand (`gh workflow run ci.yml --ref <branch>`).
+  # Delivery: on master, when the GUI changed and its tests passed, the GUI's
+  # release build for each platform, kept as a workflow artifact so it can be
+  # tried without Rust. Branches and pull requests get binaries only from a
+  # run started by hand (`gh workflow run ci.yml --ref <branch>`).
   gui-delivery:
-    needs: [gui, gui-platforms]
-    if: (github.event_name == 'push' && github.ref == 'refs/heads/master') || github.event_name == 'workflow_dispatch'
+    needs: [changes, gui, gui-platforms]
+    if: >-
+      needs.changes.outputs.platforms == 'true' &&
+      ((github.event_name == 'push' && github.ref == 'refs/heads/master') || github.event_name == 'workflow_dispatch')
     strategy:
       fail-fast: false
       matrix:
@@ -303,14 +374,27 @@ jobs:
         if: always()
         working-directory: .
         run: git clean -qfdx -- .npmrc package.json package-lock.json node_modules planted
+      # On master, the last green run, not the commit before: a push that
+      # rewrites the archive would be red once, and the next one would hide
+      # it. A failed lookup is in `changes`, which only a re-run of all jobs
+      # repeats.
       - name: Pick the base for the append-only check
         id: base
         env:
           PR_BASE: ${{ github.event.pull_request.base.sha }}
+          GREEN: ${{ needs.changes.outputs.green }}
         run: |
-          if [ -n "$PR_BASE" ]; then echo "ref=$PR_BASE" >> "$GITHUB_OUTPUT"
-          elif git rev-parse -q --verify HEAD~1 >/dev/null; then echo "ref=HEAD~1" >> "$GITHUB_OUTPUT"
+          if [ -n "$PR_BASE" ]; then ref=$PR_BASE
+          else
+            case $GREEN in
+              none) ref=HEAD~1 ;;
+              '' | error)
+                echo "::error::The last green run couldn't be looked up: re-run all of the workflow's jobs."
+                exit 1 ;;
+              *) ref=$GREEN ;;
+            esac
           fi
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
       - name: Dogfood roadmap via the action
         uses: ./
         with:
@@ -318,16 +402,47 @@ jobs:
           package: ${{ steps.pack.outputs.tgz }}
           base: ${{ steps.base.outputs.ref }}
 
-  # The one check the master ruleset requires besides CodeQL's. A job skipped
-  # because its paths didn't change counts as passed, and a failed or
-  # cancelled one fails the gate. `always()` is what makes it run when a job
-  # it needs fails: a skipped gate would count as passed.
+  # The one check the master ruleset requires besides CodeQL's. changes and
+  # quick must pass. cli, gui and action must pass when `changes` asked for
+  # them, and be skipped when it didn't: anything else fails, no answer
+  # included. `always()` is what makes it run when a job it needs fails: a
+  # skipped gate would count as passed.
   ci:
     if: always()
-    needs: [changes, cli, gui, action]
+    needs: [changes, quick, cli, gui, action]
     runs-on: ubuntu-latest
     steps:
       - name: Every job this change needs passed
-        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
         working-directory: .
-        run: exit 1
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          QUICK: ${{ needs.quick.result }}
+          CLI: ${{ needs.cli.result }}
+          GUI: ${{ needs.gui.result }}
+          ACTION: ${{ needs.action.result }}
+          CLI_AREA: ${{ needs.changes.outputs.cli }}
+          GUI_AREA: ${{ needs.changes.outputs.gui }}
+          ACTION_AREA: ${{ needs.changes.outputs.action }}
+        run: |
+          failed=0
+          check() { # job, its result, the result it must have
+            if [ "$2" = "$3" ]; then
+              echo "$1: $2"
+            else
+              echo "::error::$1: '$2', where it must be '$3'"
+              failed=1
+            fi
+          }
+          wanted() { # an area's answer from `changes`
+            case $1 in
+              true) echo success ;;
+              false) echo skipped ;;
+              *) echo "known to be needed or not" ;;
+            esac
+          }
+          check changes "$CHANGES" success
+          check quick "$QUICK" success
+          check cli "$CLI" "$(wanted "$CLI_AREA")"
+          check gui "$GUI" "$(wanted "$GUI_AREA")"
+          check action "$ACTION" "$(wanted "$ACTION_AREA")"
+          exit "$failed"

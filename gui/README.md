@@ -299,12 +299,13 @@ Wayland, for when WSLg fixes it.
 
 ### Builds from CI
 
-To try the GUI without Rust, take a binary from CI. After each merge to
-master, once the tests pass, CI builds the GUI in release mode and keeps it
-as an artifact on the run's page (Actions › the run on master › Artifacts,
-which needs a GitHub login): `roadmap-gui-linux-x86_64`,
+To try the GUI without Rust, take a binary from CI. After a merge to master
+that changes the GUI, once the tests pass, CI builds it in release mode and
+keeps it as an artifact on the run's page: `roadmap-gui-linux-x86_64`,
 `roadmap-gui-macos-arm64` (Apple Silicon) and `roadmap-gui-windows-x86_64`.
-Branches and pull requests get no binaries.
+Not every run has them, so take them from the newest run on master that does
+(Actions › that run › Artifacts, which needs a GitHub login). Branches and
+pull requests get no binaries.
 
 - The artifact is a zip, which drops the execute bit: on Linux and macOS,
   run `chmod +x roadmap-gui` first.
