@@ -576,6 +576,25 @@ pub fn write(
     }
 }
 
+/// The real CLI, for the tests that run it: `ROADMAP_CLI` and nothing else,
+/// never a `roadmap` found on PATH. Those tests are ignored, so a plain
+/// `cargo test` doesn't get here.
+#[cfg(test)]
+pub(crate) fn real_cli() -> Cli {
+    let text = std::env::var("ROADMAP_CLI").ok().filter(|s| !s.trim().is_empty());
+    let text = text.expect(
+        "set ROADMAP_CLI to run this test, with an absolute path, e.g. \"node /repo/cli/bin/roadmap.js\": \
+         export runs from the roadmap's parent folder",
+    );
+    let env = Env {
+        cli_override: Some(text),
+        override_from_env: false,
+        path: std::env::var_os("PATH"),
+        cwd: env!("CARGO_MANIFEST_DIR").into(),
+    };
+    resolve(&env).unwrap()
+}
+
 /// What runs on every platform: `--cli`'s words and paths.
 #[cfg(test)]
 mod portable_tests {

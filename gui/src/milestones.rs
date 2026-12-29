@@ -462,23 +462,17 @@ mod tests {
         assert!(build(&roadmap(), "nope", today()).is_none());
     }
 
-    /// The real CLI: every milestone of this repo's roadmap and the fixture
+    /// The real CLI: every milestone of the linked and queue-states fixtures
     /// has a page whose phrase is the filter bar's.
     #[test]
+    #[ignore = "needs ROADMAP_CLI; run with -- --include-ignored"]
     fn the_real_cli_exports_build_every_milestone() {
-        let Ok(text) = std::env::var("ROADMAP_CLI") else {
-            eprintln!("skipped: set ROADMAP_CLI, e.g. \"node cli/bin/roadmap.js\", to run it");
-            return;
-        };
         let gui = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-        let env = crate::cli::Env {
-            cli_override: Some(text),
-            override_from_env: false,
-            path: std::env::var_os("PATH"),
-            cwd: gui.into(),
-        };
-        let cli = crate::cli::resolve(&env).unwrap();
-        for dir in [gui.join("../roadmap"), gui.join("tests/fixtures/queue-states/roadmap")] {
+        let cli = crate::cli::real_cli();
+        for dir in [
+            gui.join("tests/fixtures/linked/roadmap"),
+            gui.join("tests/fixtures/queue-states/roadmap"),
+        ] {
             let s = crate::cli::export(&cli, &dir, crate::cli::TIMEOUT).unwrap();
             assert_eq!(overview(&s, today()).len(), s.milestones.len());
             for m in &s.milestones {

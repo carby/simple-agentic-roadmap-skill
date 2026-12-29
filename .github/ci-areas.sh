@@ -9,10 +9,11 @@
 # same list):
 # - cli: cli/, plus the root's biome.json, action.yml, LICENSE and CLAUDE.md,
 #   which its tests read.
-# - gui (Linux): gui/, plus cli/, whose build its tests run, and roadmap/,
-#   whose real items some of its tests assert on.
-# - platforms (gui on macOS and Windows): gui/ alone; without ROADMAP_CLI
-#   its tests read nothing else.
+# - gui (Linux): gui/, plus cli/, whose build its tests run and whose
+#   fixtures they read. It checks out without roadmap/.
+# - platforms (gui on macOS and Windows): gui/ alone. Its tests also read
+#   cli/test/fixtures/json-schema-1.json, which the Linux job covers, and
+#   without ROADMAP_CLI they run no CLI.
 # - action: cli/, which it packs, action.yml and roadmap/, which it checks.
 set -euo pipefail
 
@@ -24,7 +25,7 @@ while IFS= read -r path; do
     action.yml) cli=true action=true areas="cli action" ;;
     LICENSE | CLAUDE.md) cli=true areas="cli" ;;
     gui/*) gui=true platforms=true areas="gui platforms" ;;
-    roadmap/*) gui=true action=true areas="gui action" ;;
+    roadmap/*) action=true areas="action" ;;
     README.md | .gitignore | .gitattributes | .claude/*) areas="none" ;;
     *) cli=true gui=true platforms=true action=true areas="everything" ;;
   esac

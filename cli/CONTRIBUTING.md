@@ -92,8 +92,9 @@ hand. It has these jobs:
   that run the CLI as a subprocess, and the bundle, run on Node 22.0.0, the
   oldest that `engines` allows.
 - `gui`: the GUI's format, lint, build and tests on Linux, with the CLI built
-  from the same commit.
-- `gui-platforms`: the GUI's tests on macOS and Windows.
+  from the same commit. It checks out without the root's `roadmap/`, and runs
+  the tests that need the CLI too (`--include-ignored`).
+- `gui-platforms`: the GUI's tests on macOS and Windows, without the real CLI.
 - `action`: runs the client-side check the way a consuming repo does, through
   `uses: ./`, with this commit packed into a tarball and passed as the action's
   `package` input. It checks the fixture, and it checks this repo's own
@@ -114,13 +115,13 @@ through `.github/ci-areas.sh`, which follows what each job reads:
 | `action.yml` | `cli`, `action` |
 | `LICENSE`, `CLAUDE.md` (the CLI's tests read them) | `cli` |
 | `gui/` | `gui`, `gui-platforms` |
-| `roadmap/` (some GUI tests assert on its real items) | `gui`, `action` |
+| `roadmap/` | `action` |
 | `README.md`, `.gitignore`, `.gitattributes`, `.claude/` | nothing |
 | anything else, `.github/` included | everything |
 
-When a job starts reading another part of the repo, add it to the script and
-to this table. A push to master and a run started by hand run everything.
-A branch without a pull request gets CI by hand:
+When a job starts reading another part of the repo, add it to the script, to
+this table, and to the job's `sparse-checkout` if it has one. A push to
+master and a run started by hand run everything. A branch without a pull request gets CI by hand:
 
 ```bash
 gh workflow run ci.yml --ref <branch>
