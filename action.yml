@@ -34,8 +34,18 @@ runs:
         fi
     - if: steps.node.outputs.setup == 'true'
       uses: actions/setup-node@v7
+      env:
+        # It asks `yarn --version` in the repo. Without these, the repo decides
+        # which yarn answers, through yarn's own settings or Corepack's, and
+        # which plugins a Yarn 2+ loads. git can't check out a file under .git,
+        # so no repo brings that rc file.
+        YARN_IGNORE_PATH: "1"
+        YARN_RC_FILENAME: .git/no-yarnrc
+        COREPACK_ENABLE_PROJECT_SPEC: "0"
+        COREPACK_ENV_FILE: "0"
       with:
         node-version: ${{ inputs.node-version }}
+        package-manager-cache: false
     - shell: bash
       env:
         ROADMAP_DIR: ${{ inputs.dir }}
@@ -44,5 +54,25 @@ runs:
         ACTION_DIR: ${{ github.action_path }}
       run: |
         spec="$(node "$ACTION_DIR/cli/scripts/action-spec.mjs" . "$ACTION_DIR/cli" "$ROADMAP_PACKAGE" "$ROADMAP_DIR")"
+        if [ -z "$spec" ]; then
+          echo "::error::no package to run: action-spec.mjs printed nothing"
+          exit 1
+        fi
         echo "Running $spec"
-        npx --yes --package="$spec" -- roadmap check --dir "$ROADMAP_DIR" ${ROADMAP_BASE:+--base "$ROADMAP_BASE"}
+        # Installed in an empty folder, so that nothing in the repo, such as its
+        # .npmrc or node_modules, decides what runs.
+        work="$(mktemp -d "$RUNNER_TEMP/roadmap-action.XXXXXX")"
+        echo '{"private":true}' > "$work/package.json"
+        # Its own empty cache: a shared one can hold what an earlier run put there.
+        # `|| exit 1`: macOS's bash 3.2 goes on after a failed subshell.
+        (cd "$work" && npm install --cache "$work/.npm" --ignore-scripts --no-audit --no-fund --no-package-lock --loglevel=error "$spec" >&2) || exit 1
+        # For releases that don't set these themselves: keep git off a repo planted
+        # in a folder, and its commands off. Added after any the workflow set.
+        n="${GIT_CONFIG_COUNT:-0}"
+        for setting in safe.bareRepository=explicit core.fsmonitor= core.hooksPath=/dev/null log.showSignature=false; do
+          export "GIT_CONFIG_KEY_$n=${setting%%=*}" "GIT_CONFIG_VALUE_$n=${setting#*=}"
+          n=$((n + 1))
+        done
+        export GIT_CONFIG_COUNT="$n"
+        # still in the repo, where `dir` and `base` mean what they say
+        ROADMAP_NO_HANDOFF=1 "$work/node_modules/.bin/roadmap" check --dir "$ROADMAP_DIR" ${ROADMAP_BASE:+--base "$ROADMAP_BASE"}
