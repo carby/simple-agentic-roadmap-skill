@@ -2,7 +2,7 @@
 id = "ci-breakdown"
 title = "Break the shared CI into implementation items"
 bucket = "now"
-rank = 11
+rank = 10
 filed = 2026-12-29
 milestone = ["shared-ci"]
 depends_on = ["dev-version"]
@@ -26,7 +26,7 @@ What doesn't carry over as it is:
 - **Names**: the repo, the App and the environments are written into the scripts and the workflows.
 - **The version bump** is calculated from TRLC requirements, which this repo doesn't have. A `Release: major`, `minor` or `patch` line in the pull request works without them.
 - **One version per repo**: here the CLI (`v` tags) and the GUI (`gui-v` tags) are released apart, and the action has a floating major tag.
-- **One check job on Linux**: here the GUI is also tested on macOS and Windows, and [ci-build-avoidance](../archive/ci-build-avoidance.md) skips the jobs that a change can't affect.
+- **One check job on Linux**: here the GUI is also tested on macOS and Windows, and [ci-build-avoidance](../archive/ci-build-avoidance.md), which [ci-test-areas](ci-test-areas.md) refines, skips the jobs that a change can't affect.
 - **What gets published**: a Python package there; an npm package, `roadmap.zip` and the GUI's binaries here. npm trusts release.yml by its name, which has to stay the name of the workflow that starts the publishing, and trlc-gui found that PyPI doesn't support publishing from a workflow that others call.
 - **How master changes**: here a release is a commit pushed straight to master, and a pull request may land as several commits. The gate forbids that push, so releases need a way through until delivery is ready: the release commit goes through the gate, or the owner's bypass stays until then.
 - **CodeQL** is required before a merge here, and trlc-gui doesn't use it. The gate's App bypasses the ruleset, so the gate has to read CodeQL's result for the commit itself.
