@@ -45,3 +45,4 @@ short version.
 - [CHANGELOG](../CHANGELOG.md): what changed in each release
 - [Conventions](../references/conventions.md): the rules in full, as the
   agent reads them
+<!-- trial -->
