@@ -264,7 +264,9 @@ jobs:
             > "node_modules/$name/bin/roadmap.js"
           chmod +x "node_modules/$name/bin/roadmap.js"
           ln -s "../$name/bin/roadmap.js" node_modules/.bin/roadmap
-          cp -r cli/test/fixtures/valid planted
+          # The fixture as that release had it: a later index may read as stale to it.
+          mkdir planted
+          git archive v3.1.1 cli/test/fixtures/valid | tar -x --strip-components=4 -C planted
       # It passes first, so that the failure after it is the check's and not,
       # say, npm's.
       - name: Planted pin and package via the action
