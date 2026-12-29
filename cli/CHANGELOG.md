@@ -7,6 +7,32 @@ notes** say what you have to do after `update`. Where a release changes the
 rules `check` enforces, it says so there, because a stricter rule can turn a
 passing `check` red.
 
+## 3.1.2 — 2026-12-29
+
+- **Security fix: the GitHub Action could run code that the checked repo
+  brought with it,** and still pass. It now installs the package in a folder of
+  its own, outside the repo, and runs nothing that the repo brings.
+- 3.1.1 said the action runs only an exact version from `package-lock.json`.
+  It also accepts a range from `package.json`, and files in the repo could
+  replace the package.
+- A relative path in the action's `package` input still means a path in your
+  repo. The action also works when its own path has a space or a symlink.
+- The CLI is unchanged.
+
+### Upgrade notes
+
+- Run the action at `@v3` or `@v3.1.2`. A pin on 3.1.1 can stay; raise an
+  older one, as 3.1.1 says below. `@v1` and `@v2` aren't fixed.
+- With pnpm or yarn, the action now takes the newest release in your range,
+  not the one installed in `node_modules`. Set `package:` to an exact version
+  to hold it.
+- On a self-hosted runner that is reused, delete the runner user's npm cache
+  folder once you have upgraded: that doesn't remove what an earlier run left
+  there, and `npm cache clean` isn't enough. `npm config get cache`, run outside
+  any repo, says where it is.
+- A private npm mirror set in the repo's `.npmrc` is no longer read by the
+  action. Set it in the workflow; see [CI](docs/ci.md).
+
 ## 3.1.1 — 2026-12-29
 
 - **Security fix: a cloned repo could run commands on your machine.** A repo

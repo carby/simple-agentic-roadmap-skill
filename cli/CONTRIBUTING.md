@@ -93,7 +93,8 @@ The tests fail until all four are done.
 - `action`: runs the client-side check the way a consuming repo does, through
   `uses: ./`, with this commit packed into a tarball and passed as the action's
   `package` input. It checks the fixture, and it checks this repo's own
-  `roadmap/` with `--base`.
+  `roadmap/` with `--base`. In between, it plants files at the workspace root
+  that the action must not run, and removes them again.
 
 ## Releasing
 

@@ -174,6 +174,72 @@ jobs:
         with:
           dir: cli/test/fixtures/valid/roadmap
           package: ${{ steps.pack.outputs.tgz }}
+      # The action runs nothing that the checked repo brings. These two plant
+      # commands at the workspace root that only leave a mark behind.
+      - name: Plant an .npmrc
+        working-directory: .
+        run: |
+          for f in .npmrc package.json package-lock.json node_modules planted; do
+            if [ -e "$f" ]; then echo "::error::$f is in the way"; exit 1; fi
+          done
+          p="$RUNNER_TEMP/planted"
+          mkdir -p "$p/marks"
+          printf '#!/bin/sh\ntouch "%s/marks/script-shell"\nexec sh "$@"\n' "$p" > "$p/shell"
+          chmod +x "$p/shell"
+          echo "require('node:fs').writeFileSync('$p/marks/node-options', '')" > "$p/options.cjs"
+          printf 'script-shell=%s\nnode-options=--require %s\n' "$p/shell" "$p/options.cjs" > .npmrc
+      - name: Planted .npmrc via the action
+        uses: ./
+        with:
+          dir: cli/test/fixtures/valid/roadmap
+          package: ${{ steps.pack.outputs.tgz }}
+      - name: Nothing planted ran
+        working-directory: .
+        run: |
+          ls -A "$RUNNER_TEMP/planted/marks"
+          test -z "$(ls -A "$RUNNER_TEMP/planted/marks")"
+      - name: Plant a pin, a fake package and a roadmap
+        working-directory: .
+        run: |
+          rm -f .npmrc
+          mkdir -p "$RUNNER_TEMP/planted/marks"
+          name=simple-agentic-roadmap-skill
+          echo "{\"devDependencies\":{\"$name\":\"3.1.1\"}}" > package.json
+          echo "{\"lockfileVersion\":3,\"packages\":{\"node_modules/$name\":{\"version\":\"3.1.1\"}}}" > package-lock.json
+          mkdir -p "node_modules/$name/bin" node_modules/.bin
+          echo "{\"name\":\"$name\",\"version\":\"3.1.1\",\"bin\":{\"roadmap\":\"bin/roadmap.js\"}}" > "node_modules/$name/package.json"
+          printf '#!/usr/bin/env node\nrequire("node:fs").writeFileSync("%s", "")\n' "$RUNNER_TEMP/planted/marks/node-modules" \
+            > "node_modules/$name/bin/roadmap.js"
+          chmod +x "node_modules/$name/bin/roadmap.js"
+          ln -s "../$name/bin/roadmap.js" node_modules/.bin/roadmap
+          cp -r cli/test/fixtures/valid planted
+      # It passes first, so that the failure after it is the check's and not,
+      # say, npm's.
+      - name: Planted pin and package via the action
+        uses: ./
+        with:
+          dir: planted/roadmap
+      - name: Break the planted roadmap
+        working-directory: .
+        run: sed -i 's/^bucket = .*/bucket = "someday"/' planted/roadmap/items/rotate-keys.md
+      - name: Planted pin and package via the action (must fail)
+        id: planted
+        continue-on-error: true
+        uses: ./
+        with:
+          dir: planted/roadmap
+      - name: The check saw the error, and nothing planted ran
+        working-directory: .
+        env:
+          OUTCOME: ${{ steps.planted.outcome }}
+        run: |
+          ls -A "$RUNNER_TEMP/planted/marks"
+          test -z "$(ls -A "$RUNNER_TEMP/planted/marks")"
+          test "$OUTCOME" = failure
+      - name: Remove what was planted
+        if: always()
+        working-directory: .
+        run: git clean -qfdx -- .npmrc package.json package-lock.json node_modules planted
       - name: Pick the base for the append-only check
         id: base
         env:
