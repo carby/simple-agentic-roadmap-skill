@@ -2,7 +2,7 @@
 id = "dev-version"
 title = "Give the working copy a -dev version between releases"
 bucket = "now"
-rank = 6
+rank = 7
 filed = 2026-12-29
 depends_on = ["never-downgrade"]
 

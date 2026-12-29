@@ -2,9 +2,9 @@
 id = "untrusted-repo"
 title = "Ask before the GUI runs anything a repo brings"
 bucket = "now"
-rank = 3
+rank = 4
 filed = 2026-12-29
-depends_on = ["handoff-override", "browse-closes-dialog"]
+depends_on = ["action-single-file", "handoff-override", "browse-closes-dialog"]
 updated = 2026-12-29
 
 [refs]
@@ -25,6 +25,7 @@ The GUI should ask before it runs anything of the repo's for the first time, and
 - **open nothing.**
 
 To settle in the design:
+- **First: whether the GUI has to run the repo's copy at all.** It could run a genuine copy of the version that the repo pins, fetched and checked, as [action-single-file](action-single-file.md) does for the Action. The pin then says which version, and never what code. That leaves less to ask about: git, a repo that pins a fork, and a computer without network access. It means that the GUI downloads files and keeps them, which it doesn't do today.
 - **Remembering the answer.** Asking once per repo means keeping a list of trusted repos in the person's own settings, never in the repo. The GUI keeps nothing between runs today, by decision, so this needs an entry in [decisions.md](../decisions.md) that makes the exception: a list of trusted folders is not roadmap state. The alternative is to ask at every start.
 - **What is trusted**: the folder, or that folder with that copy, so that a changed copy asks again. Suggested: the folder, as in VS Code, since every `git pull` may change what is in it.
 - **How the GUI finds out** that something of the repo's would run, without running it. The npx fallback looks in so many places that it may be simpler to always ask before using it.

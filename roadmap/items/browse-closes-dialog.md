@@ -2,7 +2,7 @@
 id = "browse-closes-dialog"
 title = "Close the Open folder dialog once Browse… has picked a folder"
 bucket = "now"
-rank = 2
+rank = 3
 filed = 2026-12-29
 milestone = ["gui-polish"]
 
