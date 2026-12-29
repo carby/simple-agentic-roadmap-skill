@@ -1,10 +1,9 @@
 /** The commands. Each one ports the `cmd_*` function of the same name in
  * the Python CLI of 1.x, prints what it printed, and returns the exit status. */
 
-import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { editFrontmatter, itemText } from "./edit.ts";
-import { appendOnlyProblems, committedDate, lastCommits } from "./git.ts";
+import { appendOnlyProblems, committedDate, lastCommits, mergeFile } from "./git.ts";
 import { type Change, dirPath, emit, JsonFailure, problemDoc, RefusalError, snapshot } from "./json.ts";
 import {
   BUCKETS,
@@ -788,7 +787,7 @@ export function cmdMergeDriver(_rm: Roadmap | null, args: Args): number {
     });
   }
 
-  const result = spawnSync("git", ["merge-file", ...paths], { encoding: "utf8" });
+  const result = mergeFile(paths);
   const status = result.status;
   if (result.error || status === null || status < 0 || status >= 128) {
     throw new UsageError(`git merge-file failed: ${String(result.stderr ?? result.error?.message ?? "").trim()}`);

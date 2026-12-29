@@ -38,6 +38,25 @@ test("a v3 lockfile pins the exact version", () => {
   assert.deepEqual(resolveSpec(repo, action), [`${NAME}@2.3.1`, "package-lock.json"]);
 });
 
+test("a lockfile entry that isn't an exact version is refused", () => {
+  for (const version of ["file:./evil", "^2.0.0", "2.3.1 || file:./evil", "https://example.com/x.tgz", ""]) {
+    const [repo, action] = setup({
+      "package.json": dev("^2.0.0"),
+      "package-lock.json": { lockfileVersion: 3, packages: { [`node_modules/${NAME}`]: { version } } },
+    });
+
+    assert.throws(() => resolveSpec(repo, action), /package-lock\.json/, version);
+  }
+});
+
+test("a lockfile's prerelease is an exact version", () => {
+  const [repo, action] = setup({
+    "package-lock.json": { lockfileVersion: 3, packages: { [`node_modules/${NAME}`]: { version: "3.0.0-rc.1" } } },
+  });
+
+  assert.deepEqual(resolveSpec(repo, action), [`${NAME}@3.0.0-rc.1`, "package-lock.json"]);
+});
+
 test("a v1 lockfile pins the exact version too", () => {
   const [repo, action] = setup({
     "package-lock.json": { lockfileVersion: 1, dependencies: { [NAME]: { version: "2.2.0" } } },

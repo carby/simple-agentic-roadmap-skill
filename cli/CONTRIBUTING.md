@@ -58,6 +58,7 @@ locale.
 | `test/workflow.test.ts` | `init → new → move → close` in a fresh repo, with `check` required to pass after every step, and link rewriting |
 | `test/install.test.ts` | `init --tools` and `update`: the skill copies and their version stamp |
 | `test/append-only.test.ts` | `check --base` against a real temporary git repo |
+| `test/git-safety.test.ts` | a repo that plants git settings runs nothing, and git still answers in worktrees, submodules, subfolders and partial clones |
 | `test/merge.test.ts` | two branches merged, with and without the merge driver |
 | `test/review.test.ts` | `review`: passed milestones and stale items |
 | `test/docs.test.ts` | SKILL.md, README.md, the `docs/` vault and this file: they name real commands and Action inputs, document every rule tag, and every relative link resolves |
