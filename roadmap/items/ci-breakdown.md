@@ -2,7 +2,7 @@
 id = "ci-breakdown"
 title = "Break the shared CI into implementation items"
 bucket = "now"
-rank = 10
+rank = 11
 filed = 2026-12-29
 milestone = ["shared-ci"]
 depends_on = ["dev-version"]

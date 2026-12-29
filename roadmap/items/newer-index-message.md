@@ -2,7 +2,7 @@
 id = "newer-index-message"
 title = "Say when a newer CLI wrote the index, not that it is stale"
 bucket = "now"
-rank = 7
+rank = 8
 filed = 2026-12-29
 depends_on = ["never-downgrade", "dev-version"]
 

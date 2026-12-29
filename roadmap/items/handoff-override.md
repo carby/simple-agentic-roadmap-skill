@@ -2,7 +2,7 @@
 id = "handoff-override"
 title = "Say when a global roadmap hands off to the pinned copy, and allow skipping it and git"
 bucket = "now"
-rank = 1
+rank = 2
 filed = 2026-11-24
 updated = 2026-12-29
 +++
