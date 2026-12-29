@@ -41,7 +41,7 @@ Decided while planning it, with a devops and a tester review:
 
 If [action-single-file](action-single-file.md) ships first, check which files the action job's build reads: `stage-zip.mjs` reads `cli/SKILL.md`, `cli/references/`, `cli/assets/` and `cli/LICENSE`, which don't run action above.
 
-[gui-test-fixture](gui-test-fixture.md) comes first: it gives the GUI's tests a roadmap of their own, so that a change to `roadmap/` no longer runs them. This item comes before [ci-breakdown](ci-breakdown.md), which plans the pipeline that replaces this one: the map and its tests carry over.
+[gui-test-fixture](../archive/gui-test-fixture.md) comes first: it gives the GUI's tests a roadmap of their own, so that a change to `roadmap/` no longer runs them. This item comes before [ci-breakdown](ci-breakdown.md), which plans the pipeline that replaces this one: the map and its tests carry over.
 
 Done when:
 - pull requests and master use the map above. On master, if no green run is found, or looking it up fails, everything runs.
