@@ -13,12 +13,13 @@ append-only. See [`README.md`](README.md).
 ### Milestones (4)
 
 - **GUI polish** — 2027-03-31: 2 shipped
-- **Shared CI: this repo merges and releases through check, gate and delivery** — 2027-02-28: 1 shipped
+- **Shared CI: this repo merges and releases through check, gate and delivery** — 2027-02-28: 2 shipped
 - **GUI editing: change the roadmap from the GUI** — 2027-02-28: 5 shipped
 - **GUI preview: the read-only view** — 2026-12-31: 7 shipped
 
-### 2026-12 (12)
+### 2026-12 (13)
 
+- **shipped** [CI skips every test a change can't affect, on master too](archive/ci-test-areas.md) — closed 2026-12-29 as `#72` — for Shared CI: this repo merges and releases through check, gate and delivery (2027-02-28) — as planned
 - **shipped** [The GUI's tests use their own fixture, not this repo's roadmap](archive/gui-test-fixture.md) — closed 2026-12-29 as `#71` — for Shared CI: this repo merges and releases through check, gate and delivery (2027-02-28) — as planned
 - **declined** [GUI frontend for the explore command](archive/gui-explore-command.md) — closed 2026-12-04
 - **shipped** [CI runs only the jobs a change touches, and once per push](archive/ci-build-avoidance.md) — closed 2026-12-03 as `#58` — as planned

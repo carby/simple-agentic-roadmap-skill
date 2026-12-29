@@ -1,11 +1,13 @@
 +++
 id = "ci-test-areas"
 title = "CI skips every test a change can't affect, on master too"
-bucket = "now"
-rank = 2
 filed = 2026-12-29
 milestone = ["shared-ci"]
 depends_on = ["gui-test-fixture"]
+closed = 2026-12-29
+outcome = "shipped"
+shipped_as = "#72"
+reason = "as-planned"
 
 [refs]
 files = [".github/ci-areas.sh", ".github/workflows/ci.yml", "cli/CONTRIBUTING.md"]
@@ -40,9 +42,9 @@ Decided while planning it, with a devops and a tester review:
 - **The append-only check compares with the last green run too**, on master. It compared with the commit before, so a push that rewrote the archive went red once and the next push hid it. Now master stays red until the rewrite is undone.
 - **No weekly full run.** A run started by hand still runs everything.
 
-If [action-single-file](action-single-file.md) ships first, check which files the action job's build reads: `stage-zip.mjs` reads `cli/SKILL.md`, `cli/references/`, `cli/assets/` and `cli/LICENSE`, which don't run action above.
+If [action-single-file](../items/action-single-file.md) ships first, check which files the action job's build reads: `stage-zip.mjs` reads `cli/SKILL.md`, `cli/references/`, `cli/assets/` and `cli/LICENSE`, which don't run action above.
 
-[gui-test-fixture](../archive/gui-test-fixture.md) comes first: it gives the GUI's tests a roadmap of their own, so that a change to `roadmap/` no longer runs them. This item comes before [ci-breakdown](ci-breakdown.md), which plans the pipeline that replaces this one: the map and its tests carry over.
+[gui-test-fixture](../archive/gui-test-fixture.md) comes first: it gives the GUI's tests a roadmap of their own, so that a change to `roadmap/` no longer runs them. This item comes before [ci-breakdown](../items/ci-breakdown.md), which plans the pipeline that replaces this one: the map and its tests carry over.
 
 Done when:
 - pull requests and master use the map above. On master, if no green run is found, or looking it up fails, everything runs.
@@ -54,8 +56,10 @@ Done when:
 
 ## Test plan
 
-- [ ] The table test covers every line of the map, a path that isn't listed, several paths at once, an empty diff, and a Markdown file in the GUI's fixtures (automated)
-- [ ] A diff against a commit that doesn't exist fails the `changes` job's script, and a failed `changes` fails the gate (automated)
-- [ ] The choice of what master compares with is tested for: no green run, a red run in between, and a run from another branch (automated)
-- [ ] A trial pull request per area runs the jobs the map says, and one where only quick fails can't be merged (by hand)
+- [x] The table test covers every line of the map, a path that isn't listed, several paths at once, an empty diff, and a Markdown file in the GUI's fixtures (automated)
+- [x] A diff against a commit that doesn't exist fails the `changes` job's script, and a failed `changes` fails the gate (automated)
+- [x] The choice of what master compares with is tested for: no green run, a red run in between, and a run from another branch (automated)
+- [x] A trial pull request per area runs the jobs the map says, and one where only quick fails can't be merged (by hand)
 - [ ] After the merge, so after this item closes: on master, a push that only touches `roadmap/`, after a green run, runs only quick and action (by hand)
+
+**2026-12-29: shipped in #72, as planned.** The map, what master compares with, the gate and the sparse checkouts are tested by quick on every run. Five trial pull requests ran the jobs the map says (docs, SKILL.md, the GUI, roadmap/, and a CLI test that reads action.yml, which failed as it should), and a sixth, against master, where only quick failed, was blocked. Still to see after the merge: a push to master that only touches roadmap/ running only quick and action. Until a run on master is green as a whole, macOS release build included, its pushes run more than they need.
