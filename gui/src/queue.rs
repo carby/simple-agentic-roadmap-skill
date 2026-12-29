@@ -1419,27 +1419,21 @@ pub mod tests {
         assert_eq!(scroll_to(1, 24.0, 100.0, 240.0), Some(24.0));
     }
 
-    /// The real CLI, when ROADMAP_CLI names it: this repo's roadmap and the
-    /// fixture with every state build into a queue, in each archived mode.
+    /// The real CLI: the linked fixture and the fixture with every state
+    /// build into a queue, in each archived mode.
     #[test]
+    #[ignore = "needs ROADMAP_CLI; run with -- --include-ignored"]
     fn the_real_cli_exports_build_every_state() {
-        let Ok(text) = std::env::var("ROADMAP_CLI") else {
-            eprintln!("skipped: set ROADMAP_CLI, e.g. \"node cli/bin/roadmap.js\", to run it");
-            return;
-        };
         let gui = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-        let env = crate::cli::Env {
-            cli_override: Some(text),
-            override_from_env: false,
-            path: std::env::var_os("PATH"),
-            cwd: gui.into(),
-        };
-        let cli = crate::cli::resolve(&env).unwrap();
+        let cli = crate::cli::real_cli();
         let export = |dir: &std::path::Path| {
             crate::cli::export(&cli, dir, crate::cli::TIMEOUT).unwrap_or_else(|p| panic!("{}: {p:?}", dir.display()))
         };
         let real_today = jiff::ZonedDateTime::now().date();
-        for dir in [gui.join("../roadmap"), gui.join("tests/fixtures/queue-states/roadmap")] {
+        for dir in [
+            gui.join("tests/fixtures/linked/roadmap"),
+            gui.join("tests/fixtures/queue-states/roadmap"),
+        ] {
             let s = export(&dir);
             for (show_archived, archived_unfolded) in [(false, false), (true, false), (true, true)] {
                 let o = Options {

@@ -1,0 +1,7 @@
+# A small, clean roadmap whose items link to each other, for the GUI's tests.
+# It has links, refs, close reasons and a chain of dependencies six deep.
+# Dates far ahead stay in the future.
+
+[milestones]
+first-preview = { title = "First preview", date = 2026-09-15, reached = 2026-09-14 }
+public-beta = { title = "Public beta", date = 2099-05-01 }

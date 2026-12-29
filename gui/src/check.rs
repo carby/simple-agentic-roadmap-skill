@@ -202,23 +202,13 @@ mod tests {
         assert_ne!(key(&a), key(&b));
     }
 
-    /// The real CLI, when ROADMAP_CLI names it: the check-problems fixture
-    /// has a problem of each kind, one group per file, and this repo's
-    /// roadmap has none.
+    /// The real CLI: the check-problems fixture has a problem of each kind,
+    /// one group per file, and the linked fixture has none.
     #[test]
+    #[ignore = "needs ROADMAP_CLI; run with -- --include-ignored"]
     fn the_real_cli_checks_the_fixture() {
-        let Ok(text) = std::env::var("ROADMAP_CLI") else {
-            eprintln!("skipped: set ROADMAP_CLI, e.g. \"node cli/bin/roadmap.js\", to run it");
-            return;
-        };
         let gui = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-        let env = crate::cli::Env {
-            cli_override: Some(text),
-            override_from_env: false,
-            path: std::env::var_os("PATH"),
-            cwd: gui.into(),
-        };
-        let cli = crate::cli::resolve(&env).unwrap();
+        let cli = crate::cli::real_cli();
         let dir = gui.join("tests/fixtures/check-problems/roadmap");
         let snapshot = crate::cli::export(&cli, &dir, crate::cli::TIMEOUT).unwrap();
         let problems = crate::cli::check(&cli, &dir, crate::cli::TIMEOUT).unwrap();
@@ -237,7 +227,7 @@ mod tests {
                 group("items/bad-bucket.md", Some("bad-bucket"), "bucket"),
             ]
         );
-        let clean = crate::cli::check(&cli, &gui.join("../roadmap"), crate::cli::TIMEOUT).unwrap();
+        let clean = crate::cli::check(&cli, &gui.join("tests/fixtures/linked/roadmap"), crate::cli::TIMEOUT).unwrap();
         assert_eq!(clean, vec![]);
     }
 }

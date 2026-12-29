@@ -245,26 +245,24 @@ mod tests {
         assert_eq!(item.state, Some(State::Unknown));
     }
 
-    /// The real CLI, when CI (or you) name it in ROADMAP_CLI: its exports of
-    /// the CLI's fixture and of this repo's roadmap parse.
+    /// The real CLI: its exports of the CLI's fixture and of the linked
+    /// fixture parse.
     #[test]
+    #[ignore = "needs ROADMAP_CLI; run with -- --include-ignored"]
     fn the_real_cli_exports_parse() {
-        let Ok(text) = std::env::var("ROADMAP_CLI") else {
-            eprintln!("skipped: set ROADMAP_CLI, e.g. \"node cli/bin/roadmap.js\", to run it");
-            return;
-        };
-        let env = crate::cli::Env {
-            cli_override: Some(text),
-            override_from_env: false,
-            path: std::env::var_os("PATH"),
-            cwd: repo().into(),
-        };
-        let cli = crate::cli::resolve(&env).unwrap();
-        for dir in ["cli/test/fixtures/valid/roadmap", "roadmap"] {
+        let cli = crate::cli::real_cli();
+        for dir in ["cli/test/fixtures/valid/roadmap", "gui/tests/fixtures/linked/roadmap"] {
             let snapshot = crate::cli::export(&cli, &repo().join(dir), crate::cli::TIMEOUT)
                 .unwrap_or_else(|p| panic!("{dir}: {p:?}"));
             assert!(!snapshot.items.is_empty(), "{dir}");
             assert!(snapshot.items.iter().all(|i| i.state.is_some()), "{dir}");
         }
+
+        let dir = repo().join("gui/tests/fixtures/linked/roadmap");
+        let linked = crate::cli::export(&cli, &dir, crate::cli::TIMEOUT).unwrap();
+        let sync = linked.items.iter().find(|i| i.id == "offline-sync").unwrap();
+        assert_eq!(sync.frontmatter["refs"]["files"], json!(["roadmap/roadmap.toml"]));
+        let cache = linked.archived.iter().find(|i| i.id == "thumbnail-cache").unwrap();
+        assert_eq!(cache.frontmatter["reason"], "changed");
     }
 }

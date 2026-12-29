@@ -418,12 +418,14 @@ file isn't counted a second time.
 
 ```bash
 cargo fmt --check && cargo clippy --all-targets -- -D warnings
-cargo test                                                  # skips the real-CLI test
-ROADMAP_CLI="node $PWD/../cli/bin/roadmap.js" cargo test    # as CI runs it
+cargo test    # ignores the six real-CLI tests
+ROADMAP_CLI="node $PWD/../cli/bin/roadmap.js" cargo test -- --include-ignored    # as CI runs it
 ```
 
-Run these before you push. CI runs all of them on Linux, on every push and
-pull request. It also runs the tests on macOS and Windows, with no real CLI.
+Run these before you push. CI runs all of them on Linux, for a push to master
+and for a pull request that changes `gui/` or `cli/`. It also runs the tests on
+macOS and Windows, with no real CLI, when `gui/` changes. The full map is in
+[cli/CONTRIBUTING.md](../cli/CONTRIBUTING.md#ci).
 Windows has fake CLIs of its own, as `.cmd` shims like the ones npm
 installs: one found on PATH and given awkward arguments, one reading
 stdin, and one whose `node` a timeout has to end.
@@ -439,9 +441,26 @@ The tests need no window. They cover:
   filter, find and the strip's text;
 - the file watcher;
 - the snapshot structs, checked against the schema the CLI records;
-- with `ROADMAP_CLI` set, the queue built from this repo's roadmap and from
-  [`tests/fixtures/queue-states/`](tests/fixtures/queue-states/roadmap/),
-  a roadmap with every state the tab draws.
+- the real CLI's exports and check, in six tests that need `ROADMAP_CLI`,
+  the command that runs it, with an absolute path. Plain `cargo test` reports
+  them as ignored.
+
+Those six read fixtures, never this repo's `roadmap/`:
+- [`tests/fixtures/linked/`](tests/fixtures/linked/roadmap/), a small clean
+  roadmap with links between items and out of them, refs, close reasons and
+  a chain of dependencies;
+- [`tests/fixtures/queue-states/`](tests/fixtures/queue-states/roadmap/),
+  a roadmap with every state the Queue tab draws;
+- [`tests/fixtures/check-problems/`](tests/fixtures/check-problems/roadmap/),
+  a problem of each kind;
+- the CLI's `cli/test/fixtures/valid/roadmap/`.
+
+After a CLI change to the generated index, regenerate the linked fixture's,
+from `gui/`:
+
+```bash
+node ../cli/bin/roadmap.js index --dir tests/fixtures/linked/roadmap
+```
 
 Drawing is checked by hand, before a release and after changing `ui/`:
 

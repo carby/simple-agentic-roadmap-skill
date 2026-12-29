@@ -1611,24 +1611,18 @@ pub mod tests {
         );
     }
 
-    /// The real CLI, when ROADMAP_CLI names it: every item and milestone of
-    /// this repo's roadmap and of the fixture draws a graph whose edges run
-    /// left to right, at one level and at every level.
+    /// The real CLI: every item and milestone of the linked and queue-states
+    /// fixtures draws a graph whose edges run left to right, at one level and
+    /// at every level.
     #[test]
+    #[ignore = "needs ROADMAP_CLI; run with -- --include-ignored"]
     fn the_real_cli_exports_draw_every_node() {
-        let Ok(text) = std::env::var("ROADMAP_CLI") else {
-            eprintln!("skipped: set ROADMAP_CLI, e.g. \"node cli/bin/roadmap.js\", to run it");
-            return;
-        };
         let gui = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-        let env = crate::cli::Env {
-            cli_override: Some(text),
-            override_from_env: false,
-            path: std::env::var_os("PATH"),
-            cwd: gui.into(),
-        };
-        let cli = crate::cli::resolve(&env).unwrap();
-        for dir in [gui.join("../roadmap"), gui.join("tests/fixtures/queue-states/roadmap")] {
+        let cli = crate::cli::real_cli();
+        for dir in [
+            gui.join("tests/fixtures/linked/roadmap"),
+            gui.join("tests/fixtures/queue-states/roadmap"),
+        ] {
             let s = crate::cli::export(&cli, &dir, crate::cli::TIMEOUT).unwrap();
             let nodes = s
                 .items
@@ -1655,20 +1649,33 @@ pub mod tests {
             }
         }
 
-        // This repo's gui-item-page: gui-dependency-graph upstream (gui-queue
-        // too, until it is archived), gui-preview downstream.
-        let s = crate::cli::export(&cli, &gui.join("../roadmap"), crate::cli::TIMEOUT).unwrap();
-        if s.milestones.iter().any(|m| m.id == "gui-preview") {
-            let centre = Node::Milestone("gui-preview".into());
-            let up = depth(&s, &centre, true, &Opts::default());
-            let g = build(&s, &centre, &Opts { up, ..Opts::default() }, today());
-            let folds = g.cards.iter().filter(|c| c.key.starts_with("done")).count();
-            assert!(folds <= 1, "one closed fold around a milestone");
-        }
-        if s.items.iter().any(|i| i.id == "gui-item-page") {
-            let g = build(&s, &Node::Item("gui-item-page".into()), &Opts::default(), today());
-            assert!(g.position("i:gui-dependency-graph").is_some() || g.position("done-1").is_some());
-            assert!(g.position("m:gui-preview").is_some());
-        }
+        // The linked fixture: two closed items are due for public-beta, one of
+        // them needed by the open timeline, and they fold into one card.
+        let s = crate::cli::export(&cli, &gui.join("tests/fixtures/linked/roadmap"), crate::cli::TIMEOUT).unwrap();
+        let centre = Node::Milestone("public-beta".into());
+        let up = depth(&s, &centre, true, &Opts::default());
+        let g = build(&s, &centre, &Opts { up, ..Opts::default() }, today());
+        let folds: Vec<(usize, i32)> = g
+            .cards
+            .iter()
+            .filter_map(|c| match c.kind {
+                Kind::Done { count } => Some((count, c.column)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(folds, [(2, g.columns().0)], "one closed fold, leftmost");
+        // albums waits on the open timeline, and is due for public-beta.
+        let g = build(&s, &Node::Item("albums".into()), &Opts::default(), today());
+        assert!(g.position("i:timeline").is_some());
+        assert!(g.position("m:public-beta").is_some());
+        // share-album's dependencies go five levels up, from open into archived.
+        let opts = Opts {
+            up: usize::MAX,
+            done_unfolded: true,
+            ..Opts::default()
+        };
+        let g = build(&s, &Node::Item("share-album".into()), &opts, today());
+        assert_eq!(g.columns().0, -5);
+        assert!(g.position("i:store-photos").is_some());
     }
 }

@@ -13,7 +13,7 @@ files = [".github/ci-areas.sh", ".github/workflows/ci.yml", "cli/CONTRIBUTING.md
 
 Since [ci-build-avoidance](../archive/ci-build-avoidance.md), a pull request skips whole jobs by the paths it changes (`.github/ci-areas.sh`). Three gaps are left:
 - **Master runs everything**, the GUI's release builds included, even for a push that only touches `roadmap/`. Some of those runs went red only because no macOS runner came.
-- **The areas are coarse.** A typo in `cli/docs/` runs the GUI job, and so does any change to `roadmap/`, about 55 s each time.
+- **The areas are coarse.** A typo in `cli/docs/` runs the GUI job, about 55 s, and the action job.
 - **The skipping can fail open, and has no tests.** `git diff` is piped into the script without `pipefail`, so if the diff fails, every job is skipped and the gate is green. It is rare on a pull request, but comparing pushes on master would make it easy to hit.
 
 It matters because a run should test what the change can break: less waiting, fewer red runs that mean nothing, and no green run that tested nothing.
@@ -41,13 +41,13 @@ Decided while planning it, with a devops and a tester review:
 
 If [action-single-file](action-single-file.md) ships first, check which files the action job's build reads: `stage-zip.mjs` reads `cli/SKILL.md`, `cli/references/`, `cli/assets/` and `cli/LICENSE`, which don't run action above.
 
-`roadmap/` can stop running the GUI's tests because [gui-test-fixture](gui-test-fixture.md) gives them a roadmap of their own first. This item comes before [ci-breakdown](ci-breakdown.md), which plans the pipeline that replaces this one: the map and its tests carry over.
+[gui-test-fixture](gui-test-fixture.md) comes first: it gives the GUI's tests a roadmap of their own, so that a change to `roadmap/` no longer runs them. This item comes before [ci-breakdown](ci-breakdown.md), which plans the pipeline that replaces this one: the map and its tests carry over.
 
 Done when:
 - pull requests and master use the map above. On master, if no green run is found, or looking it up fails, everything runs.
 - the `ci` gate, which the master ruleset requires, needs quick too.
 - a failed diff fails the gate, and an empty one runs everything.
-- the cli, gui and platforms jobs delete the paths that the map says they don't read before they test, so a test that starts reading another area fails in the pull request that adds it. Platforms keeps `cli/test/fixtures/json-schema-1.json`, whose changes the Linux gui job covers. The action job deletes nothing: the roadmap check looks up files that items name all over the repo, and quick runs that check on every change.
+- the cli, gui and platforms jobs check out the repo without the paths that the map says they don't read, as the gui job does for `roadmap/`, so a test that starts reading another area fails in the pull request that adds it. Platforms keeps `cli/test/fixtures/json-schema-1.json`, whose changes the Linux gui job covers. The action job checks out everything: the roadmap check looks up files that items name all over the repo, and quick runs that check on every change.
 - cli/CONTRIBUTING.md has the new map.
 
 ## Test plan

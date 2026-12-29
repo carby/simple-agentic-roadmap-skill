@@ -628,24 +628,18 @@ mod tests {
         assert_eq!(neighbours(&q.rows, "zz"), (None, None, "Queue".into()));
     }
 
-    /// The real CLI, when ROADMAP_CLI names it: every item of this repo's
-    /// roadmap and of the fixture has a page, and every Markdown link in
-    /// its text is an item or knowingly goes nowhere.
+    /// The real CLI: every item of the linked and queue-states fixtures has
+    /// a page, and every Markdown link in its text is an item or knowingly
+    /// goes nowhere. The linked fixture has links of every kind to follow.
     #[test]
+    #[ignore = "needs ROADMAP_CLI; run with -- --include-ignored"]
     fn the_real_cli_exports_build_every_page() {
-        let Ok(text) = std::env::var("ROADMAP_CLI") else {
-            eprintln!("skipped: set ROADMAP_CLI, e.g. \"node cli/bin/roadmap.js\", to run it");
-            return;
-        };
         let gui = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-        let env = crate::cli::Env {
-            cli_override: Some(text),
-            override_from_env: false,
-            path: std::env::var_os("PATH"),
-            cwd: gui.into(),
-        };
-        let cli = crate::cli::resolve(&env).unwrap();
-        for dir in [gui.join("../roadmap"), gui.join("tests/fixtures/queue-states/roadmap")] {
+        let cli = crate::cli::real_cli();
+        for dir in [
+            gui.join("tests/fixtures/linked/roadmap"),
+            gui.join("tests/fixtures/queue-states/roadmap"),
+        ] {
             let s = crate::cli::export(&cli, &dir, crate::cli::TIMEOUT).unwrap();
             for item in s.items.iter().chain(&s.archived) {
                 let page = build(&s, &item.id, today()).unwrap();
@@ -668,6 +662,24 @@ mod tests {
                 }
             }
         }
+
+        let s = crate::cli::export(&cli, &gui.join("tests/fixtures/linked/roadmap"), crate::cli::TIMEOUT).unwrap();
+        let targets = |items: &[Item]| -> Vec<Link> {
+            let dests = items.iter().flat_map(|i| md_links(&i.body));
+            dests.map(|d| link_target(&s, &d)).collect()
+        };
+        let (open, archived) = (targets(&s.items), targets(&s.archived));
+        assert!(open.iter().any(|l| matches!(l, Link::Item(_))), "open to an item");
+        assert!(
+            archived.iter().any(|l| matches!(l, Link::Item(_))),
+            "archived to an item"
+        );
+        let all = || open.iter().chain(&archived);
+        assert!(all().any(|l| matches!(l, Link::External(_))), "to the web");
+        assert!(all().any(|l| matches!(l, Link::Ignored)), "to decisions.md");
+        let noted = build(&s, "thumbnail-cache", today()).unwrap();
+        let labels: Vec<Option<&str>> = noted.sections.iter().map(|x| x.label.as_deref()).collect();
+        assert_eq!(labels, [None, Some("2026-10-02, from the review"), Some("2026-10-10")]);
     }
 
     /// The destinations of `[text](dest)` links.

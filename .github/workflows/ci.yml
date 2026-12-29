@@ -96,7 +96,7 @@ jobs:
 
   # The GUI in gui/: format, lint, build and test with the toolchain that
   # rust-toolchain.toml pins. The tests run the real CLI, built from this
-  # commit, to check that its export still parses.
+  # commit, on fixtures, to check that its export still parses.
   gui:
     needs: changes
     if: needs.changes.outputs.gui == 'true'
@@ -105,7 +105,14 @@ jobs:
       run:
         working-directory: gui
     steps:
+      # Everything but the root's roadmap/. A change to it skips this job, so
+      # no GUI test may read it, and one that does fails here.
       - uses: actions/checkout@v7
+        with:
+          sparse-checkout: |
+            /*
+            !/roadmap/
+          sparse-checkout-cone-mode: false
       - name: Install the pinned Rust toolchain
         run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
@@ -122,17 +129,19 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo build --locked
-      - run: cargo test --locked
+      # Without --include-ignored the tests that run the real CLI are skipped,
+      # and CI stays green.
+      - run: cargo test --locked -- --include-ignored
         env:
           ROADMAP_CLI: node ${{ github.workspace }}/cli/bin/roadmap.js
 
   # The gate on the other platforms: the GUI's tests on macOS and Windows,
-  # building only what they need. The gui job covers Linux. Without
-  # ROADMAP_CLI the real-CLI test skips itself. On Windows the shell-script
-  # fake CLIs are gated out, and .cmd fakes run instead, with the runner's
-  # node. The cache is saved from master only. It isn't part of the `ci`
-  # gate: a macOS runner can be unavailable for a quarter of an hour, and
-  # that mustn't block a merge.
+  # building only what they need. The gui job covers Linux. The tests that
+  # run the real CLI are ignored here. On Windows the shell-script fake CLIs
+  # are gated out, and .cmd fakes run instead, with the runner's node. The
+  # cache is saved from master only. It isn't part of the `ci` gate: a macOS
+  # runner can be unavailable for a quarter of an hour, and that mustn't
+  # block a merge.
   gui-platforms:
     needs: changes
     if: needs.changes.outputs.platforms == 'true'
