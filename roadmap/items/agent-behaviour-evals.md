@@ -1,10 +1,10 @@
 +++
 id = "agent-behaviour-evals"
 title = "Evals for how an agent uses the skill, not just for the script"
-bucket = "now"
+bucket = "next"
 rank = 7
 filed = 2026-09-25
-updated = 2026-10-22
+updated = 2026-12-29
 +++
 
 The test suite proves the script enforces every rule. It cannot prove that an
