@@ -3,10 +3,10 @@
  * own. Nothing is vendored: every command runs through the package's bin, so
  * the version is pinned once, in the repo's package.json. */
 
-import { spawnSync } from "node:child_process";
 import { cpSync, lstatSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join as joinPath, relative } from "node:path";
 import { type Args, cmdCheck, err, out } from "./commands.ts";
+import { grep, ignored } from "./git.ts";
 import { planMigrations } from "./migrate.ts";
 import { load, type Roadmap, UsageError, VERSION } from "./model.ts";
 import { COMMAND, GLOBAL_COMMAND, PACKAGE_NAME, PACKAGE_ROOT, pinsPackage, templateText } from "./package.ts";
@@ -181,7 +181,7 @@ export function withPin(text: string, pin: string): string {
 /** What is left to do after `init` that the README's quick start may
  * already have done: gitignoring the tool directories. */
 function initHints(skillDirs: string[]): string[] {
-  const unignored = skillDirs.filter((dir) => !gitIgnored(dir));
+  const unignored = skillDirs.filter((dir) => !ignored(dir));
   return unignored.length ? [`Add ${unignored.join(" and ")} to .gitignore.`] : [];
 }
 
@@ -204,18 +204,7 @@ const CALLER_PATHSPECS = [
 /** Lines in tracked config-like files outside the roadmap that still name
  * `roadmap.py`, as `path:line: text`. Outside git, or without it, none. */
 export function strayCallers(roadmapDir: string): string[] {
-  const result = spawnSync(
-    "git",
-    ["grep", "-nI", "-E", "roadmap\\.py", "--", ...CALLER_PATHSPECS, `:(exclude)${roadmapDir}`],
-    { encoding: "utf8" },
-  );
-  if (result.status !== 0 || typeof result.stdout !== "string") return [];
-  return result.stdout.split("\n").filter(Boolean);
-}
-
-/** Whether git ignores `path`. Outside a repo, or without git, it doesn't. */
-function gitIgnored(path: string): boolean {
-  return spawnSync("git", ["check-ignore", "-q", path], { stdio: "ignore" }).status === 0;
+  return grep("roadmap\\.py", CALLER_PATHSPECS, roadmapDir);
 }
 
 const VENDORED = "tools/roadmap.py";

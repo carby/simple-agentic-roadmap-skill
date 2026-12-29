@@ -23,6 +23,26 @@ passing `check` red.
   which still expects the chart, and the other way round. Upgrade everyone,
   CI and the merge driver included, before you commit the regenerated README.
 
+## 3.1.1 — 2026-12-29
+
+- **Security fix: a cloned repo could run commands on your machine.** A repo
+  made for it could carry its own git settings inside a folder such as
+  `roadmap/`, and `export`, `review`, `check --base`, `init` or `update`
+  would then run whatever commands it named, with your access. It could also
+  make `check --base` pass a changed archive. git now runs only against the
+  real repo, with most settings that can run commands turned off.
+- **The GitHub Action** runs only an exact version from `package-lock.json`,
+  and fails on anything else there, such as a `file:` path.
+
+### Upgrade notes
+
+- Upgrade. A repo that pins the package raises its pin, in `package.json` and
+  the lockfile or in `roadmap.toml`; a pinned version doesn't move by itself.
+- 2.x isn't fixed.
+- Known limit: a repo unpacked from an archive, not cloned, brings its own
+  `.git/config`, which can still run commands during `export` and
+  `check --base`. Don't run commands in one you don't trust.
+
 ## 3.1.0 — 2026-12-02
 
 - **`close` takes a reason.** `--reason` says why an item closed, from a
