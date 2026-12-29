@@ -153,3 +153,4 @@ mod tests {
         assert!(!prefer_x11(true, true, true), "not when Wayland is asked for");
     }
 }
+// trial
