@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Which package the GitHub Action runs `check` with, printed as an npm spec:
 //   1. the action's `package` input, if set (this repo's CI passes a tarball);
-//   2. the exact version in the repo's package-lock.json (v1, v2 or v3);
+//   2. the exact version in the repo's package-lock.json (v1, v2 or v3); any
+//      other value there, such as a file: path, is an error;
 //   3. the range in its package.json, if it is plain semver;
 //   4. the `version` that <roadmap dir>/roadmap.toml pins, for a repo that
 //      runs the global CLI instead of pinning the package in package.json;
@@ -21,6 +22,8 @@ function json(path) {
     return null;
   }
 }
+
+const EXACT = /^\d+\.\d+\.\d+(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$/;
 
 /** A range npm can resolve from the registry: no workspace:, file:, link:, npm:, git or URL specs. */
 function plainRange(range) {
@@ -45,7 +48,13 @@ export function resolveSpec(repo, actionDir, input = "", roadmapDir = "roadmap")
   if (input.trim()) return [input.trim(), "the package input"];
   const lock = json(join(repo, "package-lock.json"));
   const locked = lock?.packages?.[`node_modules/${NAME}`]?.version ?? lock?.dependencies?.[NAME]?.version;
-  if (typeof locked === "string") return [`${NAME}@${locked}`, "package-lock.json"];
+  if (locked !== undefined) {
+    // npm would take a path or a URL here, and run what it finds.
+    if (typeof locked !== "string" || !EXACT.test(locked)) {
+      throw new Error(`package-lock.json's version of ${NAME} isn't an exact release: ${JSON.stringify(locked)}`);
+    }
+    return [`${NAME}@${locked}`, "package-lock.json"];
+  }
   const manifest = json(join(repo, "package.json"));
   const range = manifest?.devDependencies?.[NAME] ?? manifest?.dependencies?.[NAME];
   if (plainRange(range)) return [`${NAME}@${range}`, "package.json"];
@@ -58,7 +67,14 @@ export function resolveSpec(repo, actionDir, input = "", roadmapDir = "roadmap")
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   const [repo = ".", actionDir = ".", input = "", roadmapDir = "roadmap"] = process.argv.slice(2);
-  const [spec, source] = resolveSpec(repo, actionDir, input, roadmapDir || "roadmap");
+  let spec;
+  let source;
+  try {
+    [spec, source] = resolveSpec(repo, actionDir, input, roadmapDir || "roadmap");
+  } catch (exc) {
+    console.error(`::error::${exc.message}`);
+    process.exit(1);
+  }
   if (source === "the action's own version") {
     console.error(`::notice::${NAME} isn't pinned in this repo; using ${spec}, the action's own version`);
   }
