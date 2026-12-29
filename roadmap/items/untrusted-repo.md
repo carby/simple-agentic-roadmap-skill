@@ -1,10 +1,11 @@
 +++
 id = "untrusted-repo"
 title = "Ask before the GUI runs anything a repo brings"
-bucket = "next"
-rank = 7
+bucket = "now"
+rank = 3
 filed = 2026-12-29
 depends_on = ["handoff-override", "browse-closes-dialog"]
+updated = 2026-12-29
 
 [refs]
 files = ["cli/src/handoff.ts", "cli/bin/roadmap.js", "gui/src/cli.rs", "gui/src/app.rs", "gui/src/main.rs", "cli/src/git.ts", "cli/src/json.ts", "cli/docs/json.md", "cli/docs/install.md", "gui/README.md", "gui/Cargo.toml"]

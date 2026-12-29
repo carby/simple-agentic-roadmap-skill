@@ -2,7 +2,7 @@
 id = "test-plan-section"
 title = "A test plan section in every item, to prompt test-first work"
 bucket = "now"
-rank = 6
+rank = 9
 filed = 2026-12-29
 depends_on = ["closing-checklist"]
 
