@@ -2,7 +2,7 @@
 id = "never-downgrade"
 title = "Never update a repo to an older version"
 bucket = "now"
-rank = 2
+rank = 5
 filed = 2026-12-29
 
 [refs]

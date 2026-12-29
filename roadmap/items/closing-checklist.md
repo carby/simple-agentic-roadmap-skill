@@ -2,7 +2,7 @@
 id = "closing-checklist"
 title = "Show what is left before an item can close"
 bucket = "now"
-rank = 5
+rank = 8
 filed = 2026-12-29
 
 [refs]
