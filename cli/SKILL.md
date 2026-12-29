@@ -176,3 +176,5 @@ Editing prose is a plain file edit. Run `index` and `check` afterwards.
 
 See [references/conventions.md](references/conventions.md) for the
 frontmatter schema, the rule tags and the reasoning behind each rule.
+
+<!-- trial -->
