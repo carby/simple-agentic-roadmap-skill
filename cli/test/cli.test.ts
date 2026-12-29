@@ -83,6 +83,41 @@ test("index repairs a stale index", () => {
   contains(read(join(root, "roadmap/README.md")), "[Cache the auth tokens](items/cache-tokens.md)");
 });
 
+for (const [name, chart] of [
+  ["a chart", '```mermaid\nflowchart LR\n  subgraph b_now ["Now"]\n    i_a["1 · A"]\n  end\n  i_a --> i_b\n```'],
+  ["the line that stood in for one", "*No open item depends on another or on a milestone, so there is no chart.*"],
+] as const) {
+  test(`check accepts an index that opens with ${name}, from before 3.2.0, and index drops it`, () => {
+    const root = valid();
+    const path = join(root, "roadmap/README.md");
+    const now = read(path);
+    const old = now.replace("\n\n### Now", `\n\n${chart}\n\n### Now`);
+    assert.notEqual(old, now);
+    writeFileSync(path, old);
+    checks(root);
+
+    // The list below it is still compared, and nothing else may stand there.
+    for (const wrong of [
+      old.replace("Cache auth tokens", "Another title"),
+      now.replace("\n\n### Now", "\n\nHand-written.\n\n### Now"),
+      now.replace("\n\n### Now", `\n\n${chart}\n\nHand-written.\n\n### Now`),
+      now.replace("\n\n### Next", `\n\n${chart}\n\n### Next`),
+    ]) {
+      assert.notEqual(wrong, old);
+      assert.notEqual(wrong, now);
+      writeFileSync(path, wrong);
+      const result = run(["check"], root);
+      assert.equal(result.status, 1);
+      contains(result.stderr, "[generated]");
+    }
+
+    writeFileSync(path, old);
+    ok(run(["index"], root));
+    assert.equal(read(path), now);
+    checks(root);
+  });
+}
+
 test("index repairs the index after an item is deleted by hand", () => {
   // The stale index still links to the deleted file. That is a [generated]
   // problem for `index` to fix, not a [links] problem that stops it.
