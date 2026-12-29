@@ -2,7 +2,7 @@
 id = "agent-behaviour-evals"
 title = "Evals for how an agent uses the skill, not just for the script"
 bucket = "next"
-rank = 8
+rank = 9
 filed = 2026-09-25
 updated = 2026-12-29
 +++
