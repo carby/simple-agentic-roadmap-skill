@@ -30,7 +30,7 @@ const ROW: f32 = 28.0;
 
 /// The tab's keys, read before anything draws.
 pub fn keys(ctx: &egui::Context, state: &State, view: &mut UiState, actions: &mut Vec<Action>) {
-    if view.open_path.is_some() || state.view != View::Milestones || ctx.text_edit_focused() {
+    if view.open_folder.is_some() || state.view != View::Milestones || ctx.text_edit_focused() {
         return;
     }
     let pressed = |key: Key| ctx.input_mut(|i| i.consume_key(Modifiers::NONE, key));
