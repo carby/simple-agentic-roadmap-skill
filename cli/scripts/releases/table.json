@@ -1,0 +1,38 @@
+{
+  "2.0.0": {
+    "sha256": "829afaa26bd81410ca44687cde8f501a3ce441c05ced0c18346c91350b9e6287",
+    "tarball": "sha512-VTZ7FkPXPZlUfdhHnAd5Ja4yWJRDL24SRP4CRc0XOpb93PiH104EHx81VBc9HMHY3xro/aKW5a0p4Ml9DVBe2A=="
+  },
+  "2.0.1": {
+    "sha256": "726d0417916c3073ef1a6c0cf74064c8d6fff23b04ef32655d05940db9dc011e",
+    "tarball": "sha512-P1kd2rbrtRKYDx5EV0Tv+7hmrazsEVY5hUW6GcEPHGPIVhZr306tB8V05an2irE0+6AfZBD0OLFujfniRkbG2A=="
+  },
+  "2.1.0": {
+    "sha256": "deeca612230dff9c966c18dc010a63ddd0aa50d23f2c368fcad037552a5a43b2",
+    "tarball": "sha512-1ze2HZb2GV1sWVeUv0ieVLzhdbYKkHb9NAfhfMN1ECWW7qHpUpjhUwhp3vUR41KXkmV9tI01zLzWXUJwgdZ8ew=="
+  },
+  "2.2.0": {
+    "sha256": "4a836a0f7b16a4cc91b3371c8b64cf54855adcf07c22720323691702435bacd3",
+    "tarball": "sha512-oaiExMzPhnGkFZe4dbbGvwTK9UgHH8Fff3MuPk5/qQGNmdZrSssc4Y+/8ULLskDS8k7p9q1vTnd6WP3I3QZiVA=="
+  },
+  "3.0.0": {
+    "sha256": "2d234e7c2d831928bb31967a44b058d93324fbc7fbae83f478c02eb7238e62c0",
+    "tarball": "sha512-xq9nM+1LSJfHlgsE1stM4jNP9IEBPS35OVH0sPNOpESm/uX6r1I+tiYfeG3MwSNeRL/X/GArMwxpkE2qnVENRQ=="
+  },
+  "3.1.0": {
+    "sha256": "249ad42cceefec29ad7819159ed075d3525720ddb07cb0d95c544e5bd9903a7a",
+    "tarball": "sha512-AchDqXxIY7CRq/WTCYGx9u6j3+kLcYQic02vjv5UrdMDPrl8/mJcr3X0mb/WfbJoqD48bF+/QaUJ6sDj0qYDhQ=="
+  },
+  "3.1.1": {
+    "sha256": "44ed86851cb4690c5ab385438003769c951b64f58a3a34f7ea6056cda685a6d7",
+    "tarball": "sha512-/IZMI0QTJfiklWF28VXEEed2P56Xw+iYrKNiWUl4tGweFbP6sFBMVnTsKyM1TbCyxQBXQMaCKLXIabWVB3vXmA=="
+  },
+  "3.1.2": {
+    "sha256": "5480f67a40e645cc043eafa420ecf5b669a28d37aaad254497c9c423589cd0db",
+    "tarball": "sha512-9dF+i0kPCy4dFd5KF7vHZJVpR4r4lLZorQVMzjFhWiUsX7k0slQ+KyGUXotH6wd56gxcHaNAOi3BrkSe/i0GuA=="
+  },
+  "3.2.0": {
+    "sha256": "22bd8c33b705150bd3b369f0b99ac9269370777e80c9ddfcea24108da8637d21",
+    "tarball": "sha512-DN/A+MDvA5KxpD/LwRS+S+VOuaIl+IUXoaqiVGVCUYe915F8h79Cb+qcUD5/W832z6BSk4aHsQ8ymgStVm+Fvg=="
+  }
+}

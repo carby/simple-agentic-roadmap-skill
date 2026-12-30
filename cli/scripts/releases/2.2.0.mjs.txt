@@ -1,0 +1,4010 @@
+#!/usr/bin/env node
+var __defProp = Object.defineProperty;
+var __getOwnPropNames = Object.getOwnPropertyNames;
+var __esm = (fn, res) => function __init() {
+  return fn && (res = (0, fn[__getOwnPropNames(fn)[0]])(fn = 0)), res;
+};
+var __export = (target, all) => {
+  for (var name2 in all)
+    __defProp(target, name2, { get: all[name2], enumerable: true });
+};
+
+// dist/package.js
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+function templateText(text, command = COMMAND) {
+  return text.replaceAll("{{command}}", command).replaceAll("{{script}}", command);
+}
+function pinsPackage(dir = ".") {
+  const path = join(dir, "package.json");
+  if (!existsSync(path))
+    return false;
+  try {
+    const manifest = JSON.parse(readFileSync(path, "utf8"));
+    return [manifest.dependencies, manifest.devDependencies].some((deps) => typeof deps === "object" && deps !== null && PACKAGE_NAME in deps);
+  } catch {
+    return false;
+  }
+}
+var PACKAGE_ROOT, PACKAGE_NAME, COMMAND, GLOBAL_COMMAND;
+var init_package = __esm({
+  "dist/package.js"() {
+    "use strict";
+    PACKAGE_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
+    PACKAGE_NAME = "simple-agentic-roadmap-skill";
+    COMMAND = "npx --no -- roadmap";
+    GLOBAL_COMMAND = "roadmap";
+  }
+});
+
+// node_modules/smol-toml/dist/error.js
+function getLineColFromPtr(string, ptr) {
+  let lines2 = string.slice(0, ptr).split(/\r?\n/);
+  return [lines2.length, lines2.pop().length + 1];
+}
+function makeCodeBlock(string, line, column) {
+  let lines2 = string.split(/\r?\n/);
+  let codeblock = "";
+  let numberLen = (Math.log10(line + 1) | 0) + 1;
+  for (let i = line - 1; i <= line + 1; i++) {
+    let l = lines2[i - 1];
+    if (!l)
+      continue;
+    codeblock += i.toString().padEnd(numberLen, " ");
+    codeblock += ":  ";
+    codeblock += l;
+    codeblock += "\n";
+    if (i === line) {
+      codeblock += " ".repeat(numberLen + column + 2);
+      codeblock += "^\n";
+    }
+  }
+  return codeblock;
+}
+var TomlError;
+var init_error = __esm({
+  "node_modules/smol-toml/dist/error.js"() {
+    TomlError = class _TomlError extends Error {
+      line;
+      column;
+      codeblock;
+      constructor(message, options) {
+        const [line, column] = getLineColFromPtr(options.toml, options.ptr);
+        const codeblock = makeCodeBlock(options.toml, line, column);
+        super(`Invalid TOML document: ${message}
+
+${codeblock}`, options);
+        this.line = line;
+        this.column = column;
+        this.codeblock = codeblock;
+      }
+      /** @internal */
+      static x(message, ctx, ptr) {
+        throw new _TomlError(message, { toml: ctx.s, ptr: ptr ?? ctx.p });
+      }
+    };
+  }
+});
+
+// node_modules/smol-toml/dist/primitive.js
+function parseString(ctx) {
+  let startPtr = ctx.p;
+  let c = ctx.s.charCodeAt(ctx.p++);
+  let first = c;
+  let isLiteral = c === 39;
+  let isMultiline = c === ctx.s.charCodeAt(ctx.p) && c === ctx.s.charCodeAt(ctx.p + 1);
+  if (isMultiline) {
+    if ((c = ctx.s.charCodeAt(ctx.p += 2)) === 10)
+      ctx.p++;
+    else if (c === 13 && ctx.s.charCodeAt(ctx.p + 1) === 10)
+      ctx.p += 2;
+  }
+  let parsed2 = "";
+  let sliceStart = ctx.p;
+  let state = 0;
+  for (; ctx.p < ctx.s.length; ctx.p++) {
+    c = ctx.s.charCodeAt(ctx.p);
+    if (isMultiline && (c === 10 || c === 13 && ctx.s.charCodeAt(ctx.p + 1) === 10)) {
+      state = state && 3;
+    } else if (c < 32 && c !== 9 || c === 127) {
+      TomlError.x("control characters are not allowed in strings", ctx);
+    } else if ((!state || state === 3) && c === first && (!isMultiline || ctx.s.charCodeAt(ctx.p + 1) === first && ctx.s.charCodeAt(ctx.p + 2) === first)) {
+      if (isMultiline) {
+        if (ctx.s.charCodeAt(ctx.p + 3) === first)
+          ctx.p++;
+        if (ctx.s.charCodeAt(ctx.p + 3) === first)
+          ctx.p++;
+      }
+      if (!state) {
+        let s = ctx.s.slice(sliceStart, ctx.p);
+        parsed2 = parsed2 ? parsed2 + s : s;
+      }
+      ctx.p += isMultiline ? 3 : 1;
+      return parsed2;
+    } else if (!state) {
+      if (!isLiteral && c === 92) {
+        parsed2 += ctx.s.slice(sliceStart, sliceStart = ctx.p);
+        state = 1;
+      }
+    } else if (state === 1) {
+      if (c === 120 || c === 117 || c === 85) {
+        let errPtr = ctx.p++ - 1;
+        let value = 0;
+        let len2 = c === 120 ? 2 : c === 117 ? 4 : 8;
+        for (let j = 0; j < len2; j++, ctx.p++) {
+          let hex = ctx.s.charCodeAt(ctx.p);
+          let digit = (
+            /* 0-9 */
+            hex >= 48 && hex <= 57 ? hex - 48 : (
+              /* A-F */
+              hex >= 65 && hex <= 70 ? hex - 65 + 10 : (
+                /* a-f */
+                hex >= 97 && hex <= 102 ? hex - 97 + 10 : -1
+              )
+            )
+          );
+          if (digit < 0)
+            TomlError.x("invalid non-hex character in unicode escape", ctx);
+          value = value << 4 | digit;
+        }
+        if (value < 0 || value > 1114111 || value >= 55296 && value <= 57343) {
+          TomlError.x("invalid unicode escape", ctx, errPtr);
+        }
+        parsed2 += String.fromCodePoint(value);
+        sliceStart = ctx.p--;
+        state = 0;
+      } else if (isMultiline && (c === 32 || c === 9)) {
+        state = 2;
+      } else {
+        if (c === 98)
+          parsed2 += "\b";
+        else if (c === 116)
+          parsed2 += "	";
+        else if (c === 110)
+          parsed2 += "\n";
+        else if (c === 102)
+          parsed2 += "\f";
+        else if (c === 114)
+          parsed2 += "\r";
+        else if (c === 101)
+          parsed2 += "\x1B";
+        else if (c === 34)
+          parsed2 += '"';
+        else if (c === 92)
+          parsed2 += "\\";
+        else
+          TomlError.x("unrecognised escape sequence", ctx);
+        sliceStart = ctx.p + 1;
+        state = 0;
+      }
+    } else if (c !== 32 && c !== 9) {
+      if (state === 2)
+        TomlError.x("invalid escape: only line-ending whitespace may be escaped", ctx, sliceStart);
+      state = !isLiteral && c === 92 ? 1 : 0;
+      sliceStart = ctx.p;
+    }
+  }
+  TomlError.x("unfinished string", ctx, startPtr);
+}
+var init_primitive = __esm({
+  "node_modules/smol-toml/dist/primitive.js"() {
+    init_error();
+  }
+});
+
+// node_modules/smol-toml/dist/date.js
+var DATE_TIME_RE, TomlDate;
+var init_date = __esm({
+  "node_modules/smol-toml/dist/date.js"() {
+    DATE_TIME_RE = /^(\d{4}-\d{2}-\d{2})?[Tt ]?(?:(\d{2}):\d{2}(?::\d{2}(?:\.\d+)?)?)?(Z|z|[-+]\d{2}:\d{2})?$/i;
+    TomlDate = class _TomlDate extends Date {
+      #hasDate = false;
+      #hasTime = false;
+      #offset = null;
+      constructor(date2, fasttype, unsafeDelim) {
+        let hasDate = true;
+        let hasTime = true;
+        let offset = "Z";
+        let c;
+        if (typeof date2 === "string") {
+          if (fasttype)
+            prep: {
+              if (fasttype < 3) {
+                if (+date2.slice(11, 13) > 23) {
+                  date2 = "";
+                  break prep;
+                }
+                if (fasttype === 2) {
+                  offset = null;
+                  date2 += "Z";
+                } else if ((c = date2.charCodeAt(date2.length - 1)) !== 90 && c !== 122) {
+                  offset = date2.slice(date2.length - 6);
+                }
+                if (unsafeDelim)
+                  date2 = date2.slice(0, 10) + "T" + date2.slice(11);
+              } else if (fasttype === 4) {
+                date2 = +date2.slice(0, 2) > 23 ? "" : `0000-01-01T${date2}Z`;
+              }
+              hasDate = fasttype !== 4;
+              hasTime = fasttype !== 3;
+            }
+          else {
+            let match = date2.match(DATE_TIME_RE);
+            if (match) {
+              if (!match[1]) {
+                hasDate = false;
+                date2 = `0000-01-01T${date2}`;
+              }
+              hasTime = !!match[2];
+              hasTime && date2[10] === " " && (date2 = date2.replace(" ", "T"));
+              if (match[2] && +match[2] > 23) {
+                date2 = "";
+              } else {
+                offset = match[3] || null;
+                if (!offset && hasTime)
+                  date2 += "Z";
+              }
+            } else {
+              date2 = "";
+            }
+          }
+        }
+        super(date2);
+        if (!isNaN(this.getTime())) {
+          this.#hasDate = hasDate;
+          this.#hasTime = hasTime;
+          this.#offset = offset;
+        }
+      }
+      isDateTime() {
+        return this.#hasDate && this.#hasTime;
+      }
+      isLocal() {
+        return !this.#hasDate || !this.#hasTime || !this.#offset;
+      }
+      isDate() {
+        return this.#hasDate && !this.#hasTime;
+      }
+      isTime() {
+        return this.#hasTime && !this.#hasDate;
+      }
+      isValid() {
+        return this.#hasDate || this.#hasTime;
+      }
+      toISOString() {
+        let iso = super.toISOString();
+        if (this.isDate())
+          return iso.slice(0, 10);
+        if (this.isTime())
+          return iso.slice(11, 23);
+        if (this.#offset === null)
+          return iso.slice(0, -1);
+        if (this.#offset === "Z" || this.#offset === "z")
+          return iso;
+        let offset = +this.#offset.slice(1, 3) * 60 + +this.#offset.slice(4, 6);
+        offset = this.#offset[0] === "-" ? offset : -offset;
+        let offsetDate = new Date(this.getTime() - offset * 6e4);
+        return offsetDate.toISOString().slice(0, -1) + this.#offset;
+      }
+      static wrapAsOffsetDateTime(jsDate, offset = "Z") {
+        let date2 = new _TomlDate(jsDate);
+        date2.#offset = offset;
+        return date2;
+      }
+      static wrapAsLocalDateTime(jsDate) {
+        let date2 = new _TomlDate(jsDate);
+        date2.#offset = null;
+        return date2;
+      }
+      static wrapAsLocalDate(jsDate) {
+        let date2 = new _TomlDate(jsDate);
+        date2.#hasTime = false;
+        date2.#offset = null;
+        return date2;
+      }
+      static wrapAsLocalTime(jsDate) {
+        let date2 = new _TomlDate(jsDate);
+        date2.#hasDate = false;
+        date2.#offset = null;
+        return date2;
+      }
+    };
+  }
+});
+
+// node_modules/smol-toml/dist/extract.js
+function isDigit(char, base = 10) {
+  return base === 16 ? char > 47 && char < 58 || char > 64 && char < 71 || char > 96 && char < 103 : char > 47 && char < 48 + base;
+}
+function isEndOfValue(char, delim) {
+  return char === 32 || char === 9 || char === 10 || char === 13 || // Structure end or next value delimiter
+  delim && (char === delim || char === 44) || // Comment
+  char === 35;
+}
+function extractValue(ctx, end) {
+  let errPtr = ctx.p;
+  let c = ctx.s.charCodeAt(ctx.p);
+  if (c === 91 || c === 123) {
+    ctx.d-- || TomlError.x("document contains excessively nested structures. aborting.", ctx);
+    let value = c === 91 ? parseArray(ctx) : parseInlineTable(ctx);
+    ctx.d++;
+    return value;
+  }
+  if (c === 34 || c === 39) {
+    return parseString(ctx);
+  }
+  if (c === 116) {
+    if (ctx.s.charCodeAt(++ctx.p) !== 114 || ctx.s.charCodeAt(++ctx.p) !== 117 || ctx.s.charCodeAt(++ctx.p) !== 101)
+      TomlError.x("invalid value", ctx, errPtr);
+    return ctx.p++, true;
+  }
+  if (c === 102) {
+    if (ctx.s.charCodeAt(++ctx.p) !== 97 || ctx.s.charCodeAt(++ctx.p) !== 108 || ctx.s.charCodeAt(++ctx.p) !== 115 || ctx.s.charCodeAt(++ctx.p) !== 101)
+      TomlError.x("invalid value", ctx, errPtr);
+    return ctx.p++, false;
+  }
+  if (c === 43 || c === 45) {
+    return parseNumber(ctx, ctx.p, ctx.s.charCodeAt(++ctx.p), 44 - c, end);
+  }
+  if (ctx.s.charCodeAt(ctx.p + 4) === 45 && ctx.s.charCodeAt(ctx.p + 7) === 45) {
+    return parseDate(ctx, c, end);
+  }
+  if (ctx.s.charCodeAt(ctx.p + 2) === 58) {
+    return parseTime(ctx, c, end);
+  }
+  return parseNumber(ctx, ctx.p, c, 0, end);
+}
+function parseNumber(ctx, startPtr, startChr, sign, endChr) {
+  let c = startChr;
+  let state = 0;
+  let hasUnderscores = false;
+  if (c === 105) {
+    if (ctx.s.charCodeAt(++ctx.p) !== 110 || ctx.s.charCodeAt(++ctx.p) !== 102)
+      TomlError.x("invalid value", ctx, startPtr);
+    return ctx.p++, (sign || 1) / 0;
+  }
+  if (c === 110) {
+    if (ctx.s.charCodeAt(++ctx.p) !== 97 || ctx.s.charCodeAt(++ctx.p) !== 110)
+      TomlError.x("invalid value", ctx, startPtr);
+    return ctx.p++, NaN;
+  }
+  if (c === 48) {
+    if (++ctx.p >= ctx.s.length || isEndOfValue(c = ctx.s.charCodeAt(ctx.p), endChr))
+      return ctx.bi === true ? 0n : 0;
+    if (!sign) {
+      if (c === 120)
+        return parseIntegerBaseN(ctx, startPtr, 16, endChr);
+      else if (c === 98)
+        return parseIntegerBaseN(ctx, startPtr, 2, endChr);
+      else if (c === 111)
+        return parseIntegerBaseN(ctx, startPtr, 8, endChr);
+    }
+    if (c === 46)
+      state = 2;
+    else if (c === 101 || c === 69)
+      state = 4;
+    else
+      TomlError.x("illegal leading zero", ctx, startPtr);
+  } else if (!isDigit(c))
+    TomlError.x("invalid value", ctx, startPtr);
+  while (++ctx.p < ctx.s.length && (c = ctx.s.charCodeAt(ctx.p), !isEndOfValue(c, endChr))) {
+    if (!state)
+      state = 1;
+    if (c === 95) {
+      if (!(state & 1))
+        TomlError.x("illegal underscore", ctx);
+      state += 11;
+      hasUnderscores = true;
+    } else if (state === 1 && c === 46)
+      state = 2;
+    else if ((state === 1 || state === 3) && (c === 101 || c === 69))
+      state = 4;
+    else if (state === 4 && (c === 43 || c === 45)) {
+      state = 6;
+    } else if (!isDigit(c))
+      TomlError.x(`illegal character in numeric literal`, ctx);
+    else if (state > 9)
+      state -= 11;
+    else if (!(state & 1))
+      state++;
+  }
+  if (!state) {
+    let val = (startChr - 48) * (sign || 1);
+    return ctx.bi === true ? BigInt(val) : val;
+  }
+  if (!(state & 1))
+    TomlError.x("unfinished numeric value", ctx, startPtr);
+  let str2 = ctx.s.slice(startPtr, ctx.p);
+  if (hasUnderscores)
+    str2 = str2.replaceAll("_", "");
+  return state > 1 ? parseFloat(str2) : parseInteger(ctx, str2, 10, startPtr);
+}
+function parseIntegerBaseN(ctx, startPtr, base, endChr) {
+  let c, underscore = 1;
+  while (++ctx.p < ctx.s.length && (c = ctx.s.charCodeAt(ctx.p), !isEndOfValue(c, endChr))) {
+    if (c === 95) {
+      if (underscore & 1)
+        TomlError.x("illegal underscore", ctx);
+      underscore = 3;
+    } else if (!isDigit(c, base))
+      TomlError.x(`illegal character in numeric literal`, ctx);
+    else if (underscore & 1)
+      underscore--;
+  }
+  if (underscore & 1)
+    TomlError.x("unfinished numeric value", ctx);
+  let str2 = ctx.s.slice(startPtr + 2, ctx.p);
+  if (underscore)
+    str2 = str2.replaceAll("_", "");
+  return parseInteger(ctx, str2, base, startPtr);
+}
+function parseInteger(ctx, str2, base, startPtr) {
+  if (ctx.bi !== true)
+    int: {
+      let val = parseInt(str2, base);
+      if (!Number.isSafeInteger(val)) {
+        if (ctx.bi)
+          break int;
+        TomlError.x("integer value cannot be represented losslessly", ctx, startPtr);
+      }
+      return val;
+    }
+  return base === 10 ? BigInt(str2) : BigInt((base === 2 ? "0b" : base === 8 ? "0o" : "0x") + str2);
+}
+function parseDate(ctx, c, endChr) {
+  let startPtr = ctx.p++, unsafeSeparator;
+  if (!isDigit(c) || !isDigit(ctx.s.charCodeAt(ctx.p++)) || !isDigit(ctx.s.charCodeAt(ctx.p++)) || !isDigit(ctx.s.charCodeAt(ctx.p++))) {
+    return parseNumber(ctx, ctx.p = startPtr, c, 0, endChr);
+  }
+  ctx.p += 5;
+  if (!isDigit(ctx.s.charCodeAt(ctx.p++)))
+    TomlError.x("invalid date-time: date part is malformed", ctx, startPtr);
+  if (ctx.p >= ctx.s.length || ((c = ctx.s.charCodeAt(ctx.p)) !== 32 || (unsafeSeparator = true, !isDigit(ctx.s.charCodeAt(ctx.p + 1)))) && c !== 84 && c !== 116) {
+    let t2 = ctx.s.slice(startPtr, ctx.p);
+    return readDate(ctx, t2, 3, false, startPtr);
+  }
+  if (ctx.s.charCodeAt(ctx.p += 3) !== 58)
+    TomlError.x("invalid date-time: time part is malformed", ctx, startPtr);
+  if (ctx.s.charCodeAt(ctx.p += 3) === 58)
+    ctx.p += 3;
+  if (ctx.s.charCodeAt(ctx.p) === 46)
+    while (isDigit(ctx.s.charCodeAt(++ctx.p)))
+      ;
+  if (c = ctx.s.charCodeAt(ctx.p)) {
+    if (c === 90 || c === 122) {
+      let t2 = ctx.s.slice(startPtr, ++ctx.p);
+      return readDate(ctx, t2, 1, unsafeSeparator, startPtr, "[+00:00]");
+    }
+    if (c === 43 || c === 45) {
+      let t2 = ctx.s.slice(startPtr, ctx.p += 6);
+      return readDate(ctx, t2, 1, unsafeSeparator, startPtr, !ctx.ld && "[" + ctx.s.slice(ctx.p - 6, ctx.p) + "]");
+    }
+  }
+  let t = ctx.s.slice(startPtr, ctx.p);
+  return readDate(ctx, t, 2, unsafeSeparator, startPtr);
+}
+function parseTime(ctx, c, endChr) {
+  let start = ctx.p;
+  if (!isDigit(c) || !isDigit(ctx.s.charCodeAt(++ctx.p))) {
+    return parseNumber(ctx, --ctx.p, c, 0, endChr);
+  }
+  if (ctx.s.charCodeAt(ctx.p += 4) === 58)
+    ctx.p += 3;
+  if (ctx.s.charCodeAt(ctx.p) === 46)
+    while (isDigit(ctx.s.charCodeAt(++ctx.p)))
+      ;
+  let t = ctx.s.slice(start, ctx.p);
+  return readDate(ctx, t, 4, false, start);
+}
+function readDate(ctx, str2, type, unsafeDelim, errPtr, temporalSuffix) {
+  if (ctx.ld) {
+    let date2 = new TomlDate(str2, type, unsafeDelim);
+    if (!date2.isValid())
+      TomlError.x("invalid date", ctx, errPtr);
+    return date2;
+  }
+  try {
+    if (temporalSuffix)
+      str2 += temporalSuffix;
+    switch (type) {
+      case 1:
+        return Temporal.ZonedDateTime.from(str2);
+      case 2:
+        return Temporal.PlainDateTime.from(str2);
+      case 3:
+        return Temporal.PlainDate.from(str2);
+      case 4:
+        return Temporal.PlainTime.from(str2);
+    }
+  } catch (e) {
+    TomlError.x(e instanceof Error ? e.message : "" + e, ctx, errPtr);
+  }
+}
+var init_extract = __esm({
+  "node_modules/smol-toml/dist/extract.js"() {
+    init_primitive();
+    init_struct();
+    init_error();
+    init_date();
+  }
+});
+
+// node_modules/smol-toml/dist/util.js
+function skipComment(ctx) {
+  for (; ctx.p < ctx.s.length; ctx.p++) {
+    let c = ctx.s.charCodeAt(ctx.p);
+    if (c === 10)
+      break;
+    if (c === 13 && ctx.s.charCodeAt(ctx.p + 1) === 10) {
+      ctx.p++;
+      break;
+    }
+    if (c < 32 && c !== 9 || c === 127) {
+      TomlError.x("control characters are not allowed in comments", ctx);
+    }
+  }
+}
+function skipVoid(ctx, banNewLines, banComments) {
+  let c;
+  while (ctx.p < ctx.s.length) {
+    while (ctx.p < ctx.s.length && ((c = ctx.s.charCodeAt(ctx.p)) === 32 || c === 9 || !banNewLines && (c === 10 || c === 13 && ctx.s.charCodeAt(ctx.p + 1) === 10)))
+      ctx.p++;
+    if (banComments || c !== 35)
+      break;
+    skipComment(ctx);
+  }
+}
+var init_util = __esm({
+  "node_modules/smol-toml/dist/util.js"() {
+    init_error();
+  }
+});
+
+// node_modules/smol-toml/dist/struct.js
+function parseKey(ctx, end = 61) {
+  let startPtr;
+  let state = 0;
+  let parsed2 = [];
+  let sliceStart;
+  let c = ctx.s.charCodeAt(startPtr = ctx.p);
+  do {
+    if (c === end) {
+      if (!state)
+        TomlError.x("unexpected end of key", ctx);
+      if (state === 1)
+        parsed2.push(ctx.s.slice(sliceStart, ctx.p));
+      return ctx.p++, parsed2;
+    } else if (c === 46) {
+      if (!state)
+        TomlError.x("illegal empty bare key", ctx);
+      if (state === 1)
+        parsed2.push(ctx.s.slice(sliceStart, ctx.p));
+      state = 0;
+    } else if (!state && (c === 34 || c === 39)) {
+      if (c === ctx.s.charCodeAt(ctx.p + 1) && c === ctx.s.charCodeAt(ctx.p + 2))
+        TomlError.x("illegal quoted key: multiline strings are not allowed", ctx);
+      parsed2.push(parseString(ctx));
+      state = 2;
+      ctx.p--;
+    } else if (c === 32 || c === 9) {
+      if (state === 1) {
+        parsed2.push(ctx.s.slice(sliceStart, ctx.p));
+        state = 2;
+      }
+    } else if (state === 2 || c < 48 && c !== 45 || c > 57 && c < 65 || c > 90 && c < 97 && c !== 95 || c > 122) {
+      TomlError.x("illegal character in key", ctx);
+    } else if (!state) {
+      state = 1;
+      sliceStart = ctx.p;
+    }
+  } while (c = ctx.s.charCodeAt(++ctx.p));
+  TomlError.x("incomplete key-value: cannot find end of key", ctx, startPtr);
+}
+function parseInlineTable(ctx) {
+  let startPtr = ctx.p++;
+  let res = /* @__PURE__ */ Object.create(null);
+  let seen = /* @__PURE__ */ new Set();
+  let c;
+  while (ctx.p < ctx.s.length) {
+    skipVoid(ctx);
+    if ((c = ctx.s.charCodeAt(ctx.p)) === 125) {
+      ctx.p++;
+      return res;
+    }
+    let k;
+    let t = res;
+    let hasOwn = false;
+    let errPtr = ctx.p;
+    let key = parseKey(ctx);
+    for (let i = 0; i < key.length; i++) {
+      if (i)
+        t = hasOwn ? t[k] : t[k] = /* @__PURE__ */ Object.create(null);
+      k = key[i];
+      if ((hasOwn = Object.hasOwn(t, k)) && (typeof t[k] !== "object" || seen.has(t[k]))) {
+        TomlError.x("trying to redefine an already defined value", ctx, errPtr);
+      }
+      let unsafe = k === "__proto__";
+      if (ctx.uk && (unsafe || k === "constructor")) {
+        t = ctx.uk !== 1 && TomlError.x("document contains an unsafe property", ctx, errPtr);
+        break;
+      }
+      if (!hasOwn && unsafe) {
+        Object.defineProperty(t, k, { enumerable: true, configurable: true, writable: true });
+      }
+    }
+    if (hasOwn) {
+      TomlError.x("trying to redefine an already defined value", ctx, errPtr);
+    }
+    skipVoid(ctx, true, true);
+    let value = extractValue(
+      ctx,
+      125
+      /* } */
+    );
+    if (t && typeof (t[k] = value) === "object")
+      seen.add(value);
+    skipVoid(ctx);
+    if ((c = ctx.s.charCodeAt(ctx.p++)) === 125) {
+      return res;
+    }
+    if (c !== 44)
+      TomlError.x("expected comma or end of structure", ctx, ctx.p - 1);
+  }
+  TomlError.x("unfinished table", ctx, startPtr);
+}
+function parseArray(ctx) {
+  let startPtr = ctx.p++;
+  let res = [];
+  let c;
+  while (ctx.p < ctx.s.length) {
+    skipVoid(ctx);
+    if ((c = ctx.s.charCodeAt(ctx.p)) === 93) {
+      ctx.p++;
+      return res;
+    }
+    res.push(extractValue(
+      ctx,
+      93
+      /* ] */
+    ));
+    skipVoid(ctx);
+    if ((c = ctx.s.charCodeAt(ctx.p++)) === 93) {
+      return res;
+    }
+    if (c !== 44)
+      TomlError.x("expected comma or end of structure", ctx, ctx.p - 1);
+  }
+  TomlError.x("unfinished array", ctx, startPtr);
+}
+var init_struct = __esm({
+  "node_modules/smol-toml/dist/struct.js"() {
+    init_primitive();
+    init_extract();
+    init_util();
+    init_error();
+  }
+});
+
+// node_modules/smol-toml/dist/parse.js
+function peekTable(ctx, key, table, meta, type) {
+  let t = table;
+  let m = meta;
+  let k;
+  let hasOwn = false;
+  let state;
+  for (let i = 0; i < key.length; i++) {
+    if (i) {
+      t = hasOwn ? t[k] : t[k] = /* @__PURE__ */ Object.create(null);
+      m = (state = m[k]).c;
+      if (type === 0 && (state.t === 1 || state.t === 2)) {
+        return null;
+      }
+      if (state.t === 2) {
+        let l = t.length - 1;
+        t = t[l];
+        m = m[l].c;
+      }
+    }
+    k = key[i];
+    if ((hasOwn = Object.hasOwn(t, k)) && m[k]?.t === 0 && m[k]?.d) {
+      return null;
+    }
+    if (!hasOwn) {
+      let unsafe = k === "__proto__";
+      if (ctx.uk && (unsafe || k === "constructor"))
+        return false;
+      if (unsafe) {
+        Object.defineProperty(t, k, { enumerable: true, configurable: true, writable: true });
+        Object.defineProperty(m, k, { enumerable: true, configurable: true, writable: true });
+      }
+      m[k] = {
+        t: i < key.length - 1 && type === 2 ? 3 : type,
+        d: false,
+        i: 0,
+        c: /* @__PURE__ */ Object.create(null)
+      };
+    }
+  }
+  state = m[k];
+  if (state.t !== type && !(type === 1 && state.t === 3)) {
+    return null;
+  }
+  if (type === 2) {
+    if (!state.d) {
+      state.d = true;
+      t[k] = [];
+    }
+    t[k].push(t = /* @__PURE__ */ Object.create(null));
+    state.c[state.i++] = state = { t: 1, d: false, i: 0, c: /* @__PURE__ */ Object.create(null) };
+  }
+  if (state.d) {
+    return null;
+  }
+  state.d = true;
+  if (type === 1) {
+    t = hasOwn ? t[k] : t[k] = /* @__PURE__ */ Object.create(null);
+  } else if (type === 0 && hasOwn) {
+    return null;
+  }
+  return [k, t, state.c];
+}
+function validateTablePeek(ctx, peek, ptr) {
+  if (peek === null || ctx.uk === 2)
+    TomlError.x(peek === null ? "trying to redefine an already defined table or value" : "document contains an unsafe property", ctx, ptr);
+}
+function parse(toml2, options = {}) {
+  let ctx = {
+    s: toml2,
+    p: 0,
+    d: options.maxDepth ?? 1e3,
+    bi: options.integersAsBigInt ?? false,
+    ld: options.useLegacyDate ?? true,
+    uk: options.unsafeKeyBehaviour === "throw" ? 2 : options.unsafeKeyBehaviour === "drop" ? 1 : 0
+  };
+  let res = /* @__PURE__ */ Object.create(null);
+  let meta = /* @__PURE__ */ Object.create(null);
+  let tmp;
+  let skipping = false;
+  let tbl = res;
+  let m = meta;
+  if (toml2.charCodeAt(0) === 65279)
+    ctx.p++;
+  skipVoid(ctx);
+  while (ctx.p < toml2.length) {
+    if (toml2.charCodeAt(ctx.p) === 91) {
+      let isTableArray = toml2.charCodeAt(++ctx.p) === 91;
+      tmp = ctx.p += +isTableArray;
+      skipping = false;
+      let k = parseKey(
+        ctx,
+        93
+        /* ] */
+      );
+      if (isTableArray) {
+        if (toml2.charCodeAt(ctx.p) !== 93) {
+          TomlError.x("expected end of table array declaration", ctx);
+        }
+        ctx.p++;
+      }
+      let p = peekTable(
+        ctx,
+        k,
+        res,
+        meta,
+        isTableArray ? 2 : 1
+        /* Type.EXPLICIT */
+      );
+      if (!p) {
+        validateTablePeek(ctx, p, tmp);
+        skipping = true;
+      } else {
+        m = p[2];
+        tbl = p[1];
+      }
+    } else {
+      tmp = ctx.p;
+      let k = parseKey(ctx);
+      let p = peekTable(
+        ctx,
+        k,
+        tbl,
+        m,
+        0
+        /* Type.DOTTED */
+      );
+      if (!p && !skipping)
+        validateTablePeek(ctx, p, tmp);
+      skipVoid(ctx, true, true);
+      let v = extractValue(ctx, void 0);
+      if (p && !skipping)
+        p[1][p[0]] = v;
+    }
+    skipVoid(ctx, true);
+    if (ctx.p < toml2.length && (tmp = toml2.charCodeAt(ctx.p)) !== 10 && (tmp !== 13 || toml2.charCodeAt(ctx.p + 1) !== 10)) {
+      TomlError.x("each key-value declaration must be followed by an end-of-line", ctx);
+    }
+    skipVoid(ctx);
+  }
+  return res;
+}
+var init_parse = __esm({
+  "node_modules/smol-toml/dist/parse.js"() {
+    init_struct();
+    init_extract();
+    init_util();
+    init_error();
+  }
+});
+
+// node_modules/smol-toml/dist/stringify.js
+var HAS_WELLFORMED;
+var init_stringify = __esm({
+  "node_modules/smol-toml/dist/stringify.js"() {
+    HAS_WELLFORMED = !!"".isWellFormed;
+  }
+});
+
+// node_modules/smol-toml/dist/index.js
+var init_dist = __esm({
+  "node_modules/smol-toml/dist/index.js"() {
+    init_parse();
+    init_stringify();
+    init_date();
+    init_error();
+  }
+});
+
+// dist/pathlib.js
+import { existsSync as existsSync3, lstatSync, realpathSync as realpathSync2, statSync } from "node:fs";
+import { posix } from "node:path";
+function join3(...parts) {
+  let out2 = [];
+  let absolute = false;
+  for (const part of parts) {
+    if (part.startsWith("/")) {
+      out2 = [];
+      absolute = true;
+    }
+    out2.push(...part.split("/").filter((p) => p && p !== "."));
+  }
+  const text = out2.join("/");
+  return absolute ? `/${text}` : text || ".";
+}
+function normpath(path) {
+  const normal = posix.normalize(path);
+  return normal.length > 1 ? normal.replace(/\/$/, "") : normal;
+}
+function name(path) {
+  const base = join3(path);
+  return base === "." ? "" : base.slice(base.lastIndexOf("/") + 1);
+}
+function stem(path) {
+  const base = name(path);
+  const dot = base.lastIndexOf(".");
+  return dot > 0 ? base.slice(0, dot) : base;
+}
+function parent(path) {
+  const base = join3(path);
+  const slash = base.lastIndexOf("/");
+  if (slash === -1)
+    return ".";
+  return slash === 0 ? "/" : base.slice(0, slash);
+}
+function resolve2(path) {
+  const absolute = posix.resolve(path);
+  try {
+    return realpathSync2(absolute);
+  } catch {
+    const up = posix.dirname(absolute);
+    return up === absolute ? absolute : posix.join(resolve2(up), posix.basename(absolute));
+  }
+}
+function relpath(path, start) {
+  return posix.relative(posix.resolve(start), posix.resolve(path)) || ".";
+}
+function exists(path) {
+  return existsSync3(path);
+}
+function lexists(path) {
+  try {
+    lstatSync(path);
+    return true;
+  } catch {
+    return false;
+  }
+}
+function isDir(path) {
+  try {
+    return statSync(path).isDirectory();
+  } catch {
+    return false;
+  }
+}
+function isFile(path) {
+  try {
+    return statSync(path).isFile();
+  } catch {
+    return false;
+  }
+}
+var init_pathlib = __esm({
+  "dist/pathlib.js"() {
+    "use strict";
+  }
+});
+
+// dist/py.js
+import { readFileSync as readFileSync2 } from "node:fs";
+function pad(n) {
+  return String(n).padStart(2, "0");
+}
+function isInt(value) {
+  return typeof value === "number" && Number.isInteger(value);
+}
+function isDict(value) {
+  if (typeof value !== "object" || value === null || Array.isArray(value))
+    return false;
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+}
+function fromToml(value) {
+  if (typeof value === "bigint")
+    return Number(value);
+  if (typeof value === "number")
+    return new Float(value);
+  if (value instanceof TomlDate) {
+    const day = value.isDate() ? Day.fromIso(value.toISOString()) : null;
+    return day ?? value;
+  }
+  if (Array.isArray(value))
+    return value.map(fromToml);
+  if (isDict(value))
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, fromToml(v)]));
+  return value;
+}
+function floatRepr(n) {
+  if (Number.isNaN(n))
+    return "nan";
+  if (!Number.isFinite(n))
+    return n > 0 ? "inf" : "-inf";
+  if (Object.is(n, -0))
+    return "-0.0";
+  const abs = Math.abs(n);
+  if (abs !== 0 && (abs >= 1e16 || abs < 1e-4)) {
+    const [mantissa, exponent = "0"] = n.toExponential().split("e");
+    const exp = Number(exponent);
+    return `${mantissa}e${exp < 0 ? "-" : "+"}${String(Math.abs(exp)).padStart(2, "0")}`;
+  }
+  const text = String(n);
+  return text.includes(".") || text.includes("e") ? text : `${text}.0`;
+}
+function tomlDateRepr(value) {
+  const match = /(?:(\d{4})-(\d{2})-(\d{2}))?[T ]?(?:(\d{2}):(\d{2}):(\d{2})(?:\.(\d+))?)?/.exec(value.toISOString());
+  const [y, mo, d, h, mi, s, frac] = (match ?? []).slice(1);
+  const time = [Number(h), Number(mi)];
+  const micro = frac ? Number(frac.padEnd(6, "0").slice(0, 6)) : 0;
+  if (Number(s) || micro)
+    time.push(Number(s));
+  if (micro)
+    time.push(micro);
+  if (value.isTime())
+    return `datetime.time(${time.join(", ")})`;
+  const tz = value.isLocal() ? "" : ", tzinfo=datetime.timezone.utc";
+  return `datetime.datetime(${[Number(y), Number(mo), Number(d), ...time].join(", ")}${tz})`;
+}
+function tomlDateStr(value) {
+  return value.toISOString().replace("T", " ").replace(/\.000(?=$|[+-Z])/, "").replace(/Z$/, "+00:00");
+}
+function repr(value) {
+  if (typeof value === "string")
+    return strRepr(value);
+  if (value === null || value === void 0)
+    return "None";
+  if (typeof value === "boolean")
+    return value ? "True" : "False";
+  if (typeof value === "number")
+    return isInt(value) ? String(value) : floatRepr(value);
+  if (value instanceof Float)
+    return floatRepr(value.value);
+  if (value instanceof Day)
+    return `datetime.date(${value.year}, ${value.month}, ${value.day})`;
+  if (value instanceof TomlDate)
+    return tomlDateRepr(value);
+  if (Array.isArray(value))
+    return `[${value.map(repr).join(", ")}]`;
+  if (isDict(value))
+    return `{${Object.entries(value).map(([k, v]) => `${strRepr(k)}: ${repr(v)}`).join(", ")}}`;
+  return String(value);
+}
+function strRepr(text) {
+  const quote = text.includes("'") && !text.includes('"') ? '"' : "'";
+  let out2 = quote;
+  for (const char of text) {
+    const code = char.codePointAt(0) ?? 0;
+    if (char === "\\" || char === quote)
+      out2 += `\\${char}`;
+    else if (char === "\n")
+      out2 += "\\n";
+    else if (char === "\r")
+      out2 += "\\r";
+    else if (char === "	")
+      out2 += "\\t";
+    else if (char !== " " && UNPRINTABLE.test(char)) {
+      if (code <= 255)
+        out2 += `\\x${code.toString(16).padStart(2, "0")}`;
+      else if (code <= 65535)
+        out2 += `\\u${code.toString(16).padStart(4, "0")}`;
+      else
+        out2 += `\\U${code.toString(16).padStart(8, "0")}`;
+    } else
+      out2 += char;
+  }
+  return out2 + quote;
+}
+function str(value) {
+  if (typeof value === "string")
+    return value;
+  if (value instanceof Day)
+    return value.toString();
+  if (value instanceof TomlDate)
+    return tomlDateStr(value);
+  return repr(value);
+}
+function truthy(value) {
+  if (value === null || value === void 0 || value === false || value === 0 || value === "")
+    return false;
+  if (value instanceof Float)
+    return value.value !== 0;
+  if (Array.isArray(value))
+    return value.length > 0;
+  if (isDict(value))
+    return Object.keys(value).length > 0;
+  return true;
+}
+function eq(a, b) {
+  if (a instanceof Day && b instanceof Day)
+    return a.ordinal === b.ordinal;
+  if (a instanceof Float || b instanceof Float) {
+    const x = a instanceof Float ? a.value : a;
+    const y = b instanceof Float ? b.value : b;
+    return typeof x === "number" && typeof y === "number" && x === y;
+  }
+  if (Array.isArray(a) && Array.isArray(b))
+    return a.length === b.length && a.every((v, i) => eq(v, b[i]));
+  if (isDict(a) && isDict(b)) {
+    const keys = Object.keys(a);
+    return keys.length === Object.keys(b).length && keys.every((k) => k in b && eq(a[k], b[k]));
+  }
+  if (a instanceof TomlDate && b instanceof TomlDate)
+    return a.toISOString() === b.toISOString();
+  return a === b;
+}
+function splitlines(text, keepends = false) {
+  const lines2 = [];
+  let last = 0;
+  for (const match of text.matchAll(LINE_BREAK)) {
+    const end = match.index + match[0].length;
+    lines2.push(text.slice(last, keepends ? end : match.index));
+    last = end;
+  }
+  if (last < text.length)
+    lines2.push(text.slice(last));
+  return lines2;
+}
+function readText(path) {
+  return universal(readFileSync2(path, "utf8"));
+}
+function universal(text) {
+  return text.replace(/\r\n?/g, "\n");
+}
+function jsonDumps(value, indent = 2, level = 0) {
+  const inner = " ".repeat(indent * (level + 1));
+  const outer = " ".repeat(indent * level);
+  if (value === null || value === void 0)
+    return "null";
+  if (typeof value === "boolean")
+    return value ? "true" : "false";
+  if (typeof value === "number")
+    return isInt(value) ? String(value) : jsonFloat(value);
+  if (value instanceof Float)
+    return jsonFloat(value.value);
+  if (typeof value === "string")
+    return jsonString(value);
+  if (Array.isArray(value)) {
+    if (!value.length)
+      return "[]";
+    return `[
+${value.map((v) => inner + jsonDumps(v, indent, level + 1)).join(",\n")}
+${outer}]`;
+  }
+  if (isDict(value)) {
+    const entries = Object.entries(value);
+    if (!entries.length)
+      return "{}";
+    const body = entries.map(([k, v]) => `${inner}${jsonString(k)}: ${jsonDumps(v, indent, level + 1)}`);
+    return `{
+${body.join(",\n")}
+${outer}}`;
+  }
+  return jsonString(str(value));
+}
+function jsonFloat(n) {
+  if (Number.isNaN(n))
+    return "NaN";
+  if (!Number.isFinite(n))
+    return n > 0 ? "Infinity" : "-Infinity";
+  return floatRepr(n);
+}
+function jsonString(text) {
+  return JSON.stringify(text).replace(/[\u0080-￿]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
+}
+function unquote(text) {
+  if (!text.includes("%"))
+    return text;
+  return text.replace(/(?:%[0-9A-Fa-f]{2})+/g, (run) => {
+    const bytes = Uint8Array.from(run.match(/%([0-9A-Fa-f]{2})/g) ?? [], (h) => Number.parseInt(h.slice(1), 16));
+    return new TextDecoder("utf-8", { fatal: false }).decode(bytes);
+  });
+}
+function cmp(a, b) {
+  for (let i = 0; i < Math.min(a.length, b.length); i++) {
+    const x = a[i];
+    const y = b[i];
+    if (x < y)
+      return -1;
+    if (x > y)
+      return 1;
+  }
+  return a.length - b.length;
+}
+function len(text) {
+  return Array.from(text).length;
+}
+var Day, Float, UNPRINTABLE, LINE_BREAK;
+var init_py = __esm({
+  "dist/py.js"() {
+    "use strict";
+    init_dist();
+    Day = class _Day {
+      year;
+      month;
+      day;
+      constructor(year, month, day) {
+        this.year = year;
+        this.month = month;
+        this.day = day;
+      }
+      static fromIso(text) {
+        const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text) ?? /^(\d{4})(\d{2})(\d{2})$/.exec(text);
+        if (!match)
+          return null;
+        const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])];
+        const probe = new Date(Date.UTC(year, month - 1, day));
+        probe.setUTCFullYear(year);
+        if (probe.getUTCMonth() !== month - 1 || probe.getUTCDate() !== day || year < 1)
+          return null;
+        return new _Day(year, month, day);
+      }
+      static today() {
+        const now = /* @__PURE__ */ new Date();
+        return new _Day(now.getFullYear(), now.getMonth() + 1, now.getDate());
+      }
+      /** Days since 0001-01-01, so two dates subtract to a number of days. */
+      get ordinal() {
+        const ms = Date.UTC(2e3, this.month - 1, this.day);
+        const shifted = new Date(ms);
+        shifted.setUTCFullYear(this.year);
+        return Math.round(shifted.getTime() / 864e5);
+      }
+      toString() {
+        return `${String(this.year).padStart(4, "0")}-${pad(this.month)}-${pad(this.day)}`;
+      }
+    };
+    Float = class {
+      value;
+      constructor(value) {
+        this.value = value;
+      }
+      toString() {
+        return floatRepr(this.value);
+      }
+    };
+    UNPRINTABLE = /[\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Cn}\p{Zl}\p{Zp}\p{Zs}]/u;
+    LINE_BREAK = /\r\n|[\n\r\v\f\x1c\x1d\x1e\x85\u2028\u2029]/g;
+  }
+});
+
+// dist/model.js
+import { existsSync as existsSync4, readdirSync } from "node:fs";
+function entriesStart(text) {
+  const match = /^## /m.exec(text);
+  return match ? match.index : text.length;
+}
+function openRoadmap(directory) {
+  const dir = join3(directory);
+  const configPath = join3(dir, "roadmap.toml");
+  let config = {};
+  if (existsSync4(configPath)) {
+    try {
+      config = fromToml(parse(readText(configPath), { integersAsBigInt: true }));
+    } catch (exc) {
+      if (!(exc instanceof TomlError))
+        throw exc;
+      throw new ConfigError(`${configPath}: malformed TOML: ${tomlReason(exc)} [config]`);
+    }
+  }
+  const unknown = Object.keys(config).filter((k) => !["version", "root", "refs", "milestones"].includes(k));
+  if (unknown.length)
+    throw new ConfigError(`${configPath}: unknown key(s) ${unknown.sort().join(", ")} [config]`);
+  const root = "root" in config ? config.root : "..";
+  if (typeof root !== "string")
+    throw new ConfigError(`${configPath}: root must be a path string [config]`);
+  const refs = "refs" in config ? config.refs : {};
+  if (!isDict(refs))
+    throw new ConfigError(`${configPath}: refs must be a table of path templates [config]`);
+  const kinds = /* @__PURE__ */ new Map([["files", ["{}"]]]);
+  for (const [kind, value] of Object.entries(refs)) {
+    const templates = typeof value === "string" ? [value] : value;
+    if (!(Array.isArray(templates) && templates.length && templates.every((t) => typeof t === "string" && t.includes("{}")))) {
+      throw new ConfigError(`${configPath}: refs.${kind} must be a path template containing {}, or a list of them [config]`);
+    }
+    kinds.set(kind, templates);
+  }
+  const pin = "version" in config ? config.version : null;
+  if (pin !== null && !(typeof pin === "string" && PIN.test(pin))) {
+    throw new ConfigError(`${configPath}: version must be a release such as "${VERSION}" [config]`);
+  }
+  const rootPath = normpath(join3(dir, root));
+  return new Roadmap(dir, rootPath, kinds, milestonesOf(config, configPath), pin);
+}
+function milestonesOf(config, configPath) {
+  const table = "milestones" in config ? config.milestones : {};
+  if (!isDict(table)) {
+    throw new ConfigError(`${configPath}: milestones must be a table, e.g. beta = { title = "...", date = ... } [config]`);
+  }
+  const milestones = /* @__PURE__ */ new Map();
+  for (const [mid, spec] of Object.entries(table)) {
+    if (!SLUG.test(mid))
+      throw new ConfigError(`${configPath}: milestone id ${repr(mid)} is not a kebab-case slug [config]`);
+    const keys = isDict(spec) ? Object.keys(spec).sort() : [];
+    const title = isDict(spec) ? spec.title : void 0;
+    const date2 = isDict(spec) ? spec.date : void 0;
+    const reached = isDict(spec) && "reached" in spec ? spec.reached : null;
+    if (!["date,title", "date,reached,title"].includes(keys.join()) || !(typeof title === "string" && title.trim() && date2 instanceof Day) || !(reached === null || reached instanceof Day)) {
+      throw new ConfigError(`${configPath}: milestones.${mid} must be { title = "...", date = 2026-12-01 }, with a bare TOML date, and optionally reached = 2026-12-01 once it is met [config]`);
+    }
+    milestones.set(mid, new Milestone(mid, title, date2, reached));
+  }
+  return milestones;
+}
+function tomlReason(exc) {
+  const what = exc.message.split("\n")[0]?.replace(/^Invalid TOML document: /, "") ?? exc.message;
+  return `${what[0]?.toUpperCase() ?? ""}${what.slice(1)} (at line ${exc.line}, column ${exc.column})`;
+}
+function parseTomlMeta(text) {
+  return fromToml(parse(text, { integersAsBigInt: true }));
+}
+function parse2(path, archived = false, text) {
+  const match = FRONTMATTER.exec(text ?? readText(path));
+  if (match === null)
+    throw new FrontmatterError(path, "no +++-fenced TOML frontmatter at the top of the file");
+  let meta;
+  try {
+    meta = parseTomlMeta(match[1] ?? "");
+  } catch (exc) {
+    if (!(exc instanceof TomlError))
+      throw exc;
+    throw new FrontmatterError(path, `malformed TOML frontmatter: ${tomlReason(exc)}`);
+  }
+  return new Item(path, meta, match[2] ?? "", archived);
+}
+function load(rm) {
+  const [items, problems] = loadDir(rm.itemsDir, false);
+  const [archived, more] = loadDir(rm.archiveDir, true);
+  const order = (i) => {
+    const index = BUCKETS.indexOf(i.bucket);
+    return index === -1 ? BUCKETS.length : index;
+  };
+  items.sort((a, b) => cmp([order(a), a.rank, a.id], [order(b), b.rank, b.id]));
+  archived.sort((a, b) => cmp([a.id], [b.id]));
+  archived.sort((a, b) => cmp([closedKey(b)], [closedKey(a)]));
+  return [items, archived, [...problems, ...more]];
+}
+function closedKey(item) {
+  return "closed" in item.meta ? str(item.meta.closed) : "";
+}
+function markdownFiles(directory) {
+  let names;
+  try {
+    names = readdirSync(directory, { withFileTypes: true }).filter((e) => e.name.endsWith(".md") && !e.isDirectory()).map((e) => e.name);
+  } catch {
+    return [];
+  }
+  return names.sort((a, b) => cmp([a], [b])).map((n) => join3(directory, n));
+}
+function loadDir(directory, archived) {
+  const items = [];
+  const problems = [];
+  for (const path of markdownFiles(directory)) {
+    try {
+      items.push(parse2(path, archived));
+    } catch (exc) {
+      if (!(exc instanceof FrontmatterError))
+        throw exc;
+      problems.push(new Problem(path, "frontmatter", exc.reason));
+    }
+  }
+  return [items, problems];
+}
+var VERSION, BUCKETS, BUCKET_TITLES, OUTCOMES, OPEN_REQUIRED, OPEN_OPTIONAL, CLOSED_REQUIRED, CLOSED_OPTIONAL, QUEUE_FIELDS, DATE_FIELDS, STRING_FIELDS, INDEX_BEGIN, INDEX_END, DONE_BEGIN, DONE_END, PLACEHOLDER, MERGE_STANDIN, DECISIONS_INTRO, PIN, SLUG, FRONTMATTER, UsageError, ConfigError, FrontmatterError, Problem, Milestone, Roadmap, Item;
+var init_model = __esm({
+  "dist/model.js"() {
+    "use strict";
+    init_dist();
+    init_pathlib();
+    init_py();
+    VERSION = "2.2.0";
+    BUCKETS = ["now", "next", "later"];
+    BUCKET_TITLES = { now: "Now", next: "Next", later: "Later" };
+    OUTCOMES = ["shipped", "declined"];
+    OPEN_REQUIRED = /* @__PURE__ */ new Set(["id", "title", "bucket", "rank", "filed"]);
+    OPEN_OPTIONAL = /* @__PURE__ */ new Set([
+      "updated",
+      "gate",
+      "blocked_on",
+      "depends_on",
+      "milestone",
+      "supersedes",
+      "refs"
+    ]);
+    CLOSED_REQUIRED = /* @__PURE__ */ new Set(["id", "title", "filed", "closed", "outcome"]);
+    CLOSED_OPTIONAL = /* @__PURE__ */ new Set([
+      "updated",
+      "gate",
+      "depends_on",
+      "milestone",
+      "supersedes",
+      "refs",
+      "shipped_as"
+    ]);
+    QUEUE_FIELDS = /* @__PURE__ */ new Set(["bucket", "rank", "blocked_on"]);
+    DATE_FIELDS = ["filed", "updated", "closed"];
+    STRING_FIELDS = ["title", "gate", "blocked_on", "milestone", "supersedes", "shipped_as"];
+    INDEX_BEGIN = "<!-- BEGIN INDEX: generated by roadmap.py; edit items/*.md instead -->";
+    INDEX_END = "<!-- END INDEX -->";
+    DONE_BEGIN = "<!-- BEGIN DONE: generated by roadmap.py; edit archive/*.md instead -->";
+    DONE_END = "<!-- END DONE -->";
+    PLACEHOLDER = "<!-- What is wrong, why it matters, and what done looks like. -->";
+    MERGE_STANDIN = "<!-- roadmap.py merge-driver: generated block -->";
+    DECISIONS_INTRO = `# Decisions
+
+Decisions that belong to no single item: conventions, architecture choices,
+things this project doesn't do. A decision about one item goes in that item's
+prose instead. **Search this file and \`done.md\` before proposing work.**
+
+Record a decision with \`npx --no -- roadmap decide\`. Entries are appended
+oldest first, and each entry is **append-only**: \`check --base\` fails on a
+changed or removed line from the first entry on. To reverse a decision, record
+a new one that says so.
+`;
+    PIN = /^\d+\.\d+\.\d+$/;
+    SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+    FRONTMATTER = /^\+\+\+\n([\s\S]*?)\n\+\+\+\n?([\s\S]*)$/;
+    UsageError = class extends Error {
+    };
+    ConfigError = class extends UsageError {
+    };
+    FrontmatterError = class extends Error {
+      path;
+      reason;
+      constructor(path, reason) {
+        super(`${path}: ${reason}`);
+        this.path = path;
+        this.reason = reason;
+      }
+    };
+    Problem = class {
+      path;
+      rule;
+      message;
+      line;
+      constructor(path, rule, message, line = null) {
+        this.path = path;
+        this.rule = rule;
+        this.message = message;
+        this.line = line;
+      }
+      /** What makes two problems the same one, as the frozen dataclass compares them. */
+      get key() {
+        return JSON.stringify([this.path, this.rule, this.message, this.line]);
+      }
+      toString() {
+        const where = this.line ? `${this.path}:${this.line}` : this.path;
+        return `${where}: ${this.message} [${this.rule}]`;
+      }
+    };
+    Milestone = class {
+      id;
+      title;
+      date;
+      /** When a person marked it met, like closing an item; null until then. */
+      reached;
+      constructor(id, title, date2, reached = null) {
+        this.id = id;
+        this.title = title;
+        this.date = date2;
+        this.reached = reached;
+      }
+      toString() {
+        return `${this.title} (${this.date})`;
+      }
+    };
+    Roadmap = class {
+      dir;
+      root;
+      refKinds;
+      milestones;
+      /** The release roadmap.toml pins, for a repo whose package.json doesn't. */
+      pin;
+      constructor(dir, root, refKinds, milestones = /* @__PURE__ */ new Map(), pin = null) {
+        this.dir = dir;
+        this.root = root;
+        this.refKinds = refKinds;
+        this.milestones = milestones;
+        this.pin = pin;
+      }
+      get config() {
+        return join3(this.dir, "roadmap.toml");
+      }
+      get itemsDir() {
+        return join3(this.dir, "items");
+      }
+      get archiveDir() {
+        return join3(this.dir, "archive");
+      }
+      get readme() {
+        return join3(this.dir, "README.md");
+      }
+      get done() {
+        return join3(this.dir, "done.md");
+      }
+      get decisions() {
+        return join3(this.dir, "decisions.md");
+      }
+    };
+    Item = class {
+      path;
+      meta;
+      body;
+      archived;
+      constructor(path, meta, body, archived = false) {
+        this.path = path;
+        this.meta = meta;
+        this.body = body;
+        this.archived = archived;
+      }
+      get id() {
+        return "id" in this.meta ? str(this.meta.id) : stem(this.path);
+      }
+      get title() {
+        return "title" in this.meta ? str(this.meta.title) : this.id;
+      }
+      get bucket() {
+        return "bucket" in this.meta ? str(this.meta.bucket) : "";
+      }
+      get rank() {
+        return isInt(this.meta.rank) ? this.meta.rank : 0;
+      }
+    };
+  }
+});
+
+// dist/edit.js
+function toml(value) {
+  if (typeof value === "boolean")
+    return value ? "true" : "false";
+  if (isInt(value) || value instanceof Day)
+    return String(value);
+  if (typeof value === "string")
+    return JSON.stringify(value);
+  if (Array.isArray(value))
+    return `[${value.map(toml).join(", ")}]`;
+  throw new TypeError(`no TOML rendering for ${repr(value)}`);
+}
+function editFrontmatter(path, { remove = /* @__PURE__ */ new Set(), assign = {} } = {}) {
+  const text = readText(path);
+  const match = FRONTMATTER.exec(text);
+  if (match === null)
+    throw new UsageError(`${path}: no +++-fenced TOML frontmatter at the top of the file`);
+  const lines2 = (match[1] ?? "").split("\n");
+  const found = lines2.findIndex((line) => line.trimStart().startsWith("["));
+  const cut = found === -1 ? lines2.length : found;
+  const [top, tables] = [lines2.slice(0, cut), lines2.slice(cut)];
+  const kept = [];
+  const pending2 = new Map(Object.entries(assign));
+  for (const line of top) {
+    const key = TOP_LEVEL_KEY.exec(line)?.[1];
+    if (key !== void 0 && remove.has(key))
+      continue;
+    if (key !== void 0 && pending2.has(key)) {
+      kept.push(`${key} = ${toml(pending2.get(key))}`);
+      pending2.delete(key);
+    } else
+      kept.push(line);
+  }
+  while (kept.length && !kept[kept.length - 1]?.trim())
+    kept.pop();
+  for (const [key, value] of pending2)
+    kept.push(`${key} = ${toml(value)}`);
+  if (tables.length)
+    kept.push("");
+  const head = [...kept, ...tables].join("\n");
+  let meta;
+  try {
+    meta = parseTomlMeta(head);
+  } catch (exc) {
+    if (!(exc instanceof TomlError))
+      throw exc;
+    throw new UsageError(`${path}: could not edit the frontmatter safely (${tomlReason(exc)}); edit it by hand`);
+  }
+  if ([...remove].some((k) => k in meta) || Object.entries(assign).some(([k, v]) => !eq(meta[k], v))) {
+    throw new UsageError(`${path}: could not edit the frontmatter safely; edit it by hand`);
+  }
+  return `+++
+${head}
++++
+${match[2] ?? ""}`;
+}
+function itemText(meta, refs, body) {
+  const lines2 = ["+++", ...Object.entries(meta).map(([k, v]) => `${k} = ${toml(v)}`)];
+  if (Object.keys(refs).length) {
+    lines2.push("", "[refs]", ...Object.entries(refs).map(([k, vs]) => `${k} = [${vs.map(toml).join(", ")}]`));
+  }
+  return [...lines2, "+++", "", body, ""].join("\n");
+}
+var TOP_LEVEL_KEY;
+var init_edit = __esm({
+  "dist/edit.js"() {
+    "use strict";
+    init_dist();
+    init_model();
+    init_py();
+    TOP_LEVEL_KEY = /^\s*([A-Za-z0-9_-]+)\s*=/;
+  }
+});
+
+// dist/git.js
+import { execFileSync } from "node:child_process";
+function git(cwd, ...args) {
+  try {
+    return universal(execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }));
+  } catch (exc) {
+    const error = exc;
+    if (error.code === "ENOENT")
+      throw new UsageError("--base needs git on PATH");
+    throw new UsageError(`git ${args.join(" ")} failed: ${String(error.stderr ?? "").trim()}`);
+  }
+}
+function appendOnlyProblems(rm, base) {
+  const top = git(rm.dir, "rev-parse", "--show-toplevel").trim();
+  const archive = relpath(resolve2(rm.archiveDir), top);
+  const decisions = relpath(resolve2(rm.decisions), top);
+  const problems = [];
+  for (const rel of splitlines(git(top, "ls-tree", "-r", "--name-only", base, "--", archive, decisions))) {
+    let shown;
+    let rule;
+    let kept;
+    if (rel === decisions) {
+      [shown, rule, kept] = [rm.decisions, DECISIONS_RULE, "a decision is reversed by a new entry"];
+    } else if (rel.endsWith(".md")) {
+      [shown, rule, kept] = [join3(rm.archiveDir, relpath(rel, archive)), ARCHIVE_RULE, ARCHIVE_KEPT];
+    } else
+      continue;
+    problems.push(...lostLines(top, rel, base, shown, rule, kept, rel === decisions));
+  }
+  return problems;
+}
+function lostLines(top, rel, base, shown, rule, whyKept, entriesOnly = false) {
+  if (!exists(join3(top, rel)))
+    return [new Problem(shown, "append-only", `existed at ${base} and is gone; ${whyKept}`)];
+  const [was, is] = [git(top, "show", `${base}:${rel}`), readText(join3(top, rel))];
+  const [from, to] = entriesOnly ? [entriesStart(was), entriesStart(is)] : [0, 0];
+  const offset = splitlines(was.slice(0, from)).length;
+  const old = splitlines(was.slice(from));
+  const now = splitlines(is.slice(to));
+  for (const [tag, j1, j2] of opcodes(old, now)) {
+    if (tag === "replace" || tag === "delete") {
+      const [i1, i2] = [j1 + offset, j2 + offset];
+      const lines2 = i2 - i1 === 1 ? `line ${i1 + 1}` : `lines ${i1 + 1}-${i2}`;
+      return [new Problem(shown, "append-only", `changes ${lines2} as of ${base}; ${rule}`, i1 + 1)];
+    }
+  }
+  return [];
+}
+function opcodes(a, b) {
+  const b2j = /* @__PURE__ */ new Map();
+  b.forEach((line, j2) => {
+    b2j.set(line, [...b2j.get(line) ?? [], j2]);
+  });
+  const longest = (alo, ahi, blo, bhi) => {
+    let [besti, bestj, bestsize] = [alo, blo, 0];
+    let j2len = /* @__PURE__ */ new Map();
+    for (let i2 = alo; i2 < ahi; i2++) {
+      const next = /* @__PURE__ */ new Map();
+      for (const j2 of b2j.get(a[i2]) ?? []) {
+        if (j2 < blo)
+          continue;
+        if (j2 >= bhi)
+          break;
+        const k = (j2len.get(j2 - 1) ?? 0) + 1;
+        next.set(j2, k);
+        if (k > bestsize)
+          [besti, bestj, bestsize] = [i2 - k + 1, j2 - k + 1, k];
+      }
+      j2len = next;
+    }
+    while (besti > alo && bestj > blo && a[besti - 1] === b[bestj - 1]) {
+      besti--;
+      bestj--;
+      bestsize++;
+    }
+    while (besti + bestsize < ahi && bestj + bestsize < bhi && a[besti + bestsize] === b[bestj + bestsize]) {
+      bestsize++;
+    }
+    return [besti, bestj, bestsize];
+  };
+  const queue = [[0, a.length, 0, b.length]];
+  const blocks = [];
+  while (queue.length) {
+    const [alo, ahi, blo, bhi] = queue.pop();
+    const [i2, j2, k] = longest(alo, ahi, blo, bhi);
+    if (k) {
+      blocks.push([i2, j2, k]);
+      if (alo < i2 && blo < j2)
+        queue.push([alo, i2, blo, j2]);
+      if (i2 + k < ahi && j2 + k < bhi)
+        queue.push([i2 + k, ahi, j2 + k, bhi]);
+    }
+  }
+  blocks.sort((x, y) => x[0] - y[0] || x[1] - y[1] || x[2] - y[2]);
+  const merged = [];
+  let [i1, j1, k1] = [0, 0, 0];
+  for (const [i2, j2, k2] of blocks) {
+    if (i1 + k1 === i2 && j1 + k1 === j2)
+      k1 += k2;
+    else {
+      if (k1)
+        merged.push([i1, j1, k1]);
+      [i1, j1, k1] = [i2, j2, k2];
+    }
+  }
+  if (k1)
+    merged.push([i1, j1, k1]);
+  merged.push([a.length, b.length, 0]);
+  const answer = [];
+  let [i, j] = [0, 0];
+  for (const [ai, bj, size] of merged) {
+    const tag = i < ai && j < bj ? "replace" : i < ai ? "delete" : j < bj ? "insert" : null;
+    if (tag)
+      answer.push([tag, i, ai, j, bj]);
+    [i, j] = [ai + size, bj + size];
+    if (size)
+      answer.push(["equal", ai, i, bj, j]);
+  }
+  return answer;
+}
+function lastCommits(rm) {
+  let top;
+  let log;
+  try {
+    top = git(rm.dir, "rev-parse", "--show-toplevel").trim();
+    log = git(top, "log", "--format=%x00%as", "--name-only", "--", resolve2(rm.itemsDir));
+  } catch (exc) {
+    if (!(exc instanceof UsageError))
+      throw exc;
+    return [/* @__PURE__ */ new Map(), "Not in a git repository, so only filed and updated dates count as touches."];
+  }
+  const committed = /* @__PURE__ */ new Map();
+  let date2 = null;
+  for (const line of splitlines(log)) {
+    if (line.startsWith("\0"))
+      date2 = Day.fromIso(line.slice(1));
+    else if (line && date2) {
+      const path = resolve2(join3(top, line));
+      if (!committed.has(path))
+        committed.set(path, date2);
+    }
+  }
+  return [committed, ""];
+}
+function committedDate(committed, item) {
+  return committed.get(resolve2(item.path));
+}
+var ARCHIVE_RULE, ARCHIVE_KEPT, DECISIONS_RULE;
+var init_git = __esm({
+  "dist/git.js"() {
+    "use strict";
+    init_model();
+    init_pathlib();
+    init_py();
+    ARCHIVE_RULE = "archived entries only take added lines (dated annotations)";
+    ARCHIVE_KEPT = "archived entries are never deleted or moved";
+    DECISIONS_RULE = "decisions.md's entries only take added lines (new entries, dated annotations)";
+  }
+});
+
+// dist/rules.js
+import { readdirSync as readdirSync2 } from "node:fs";
+function validate(rm, items, archived) {
+  const problems = [];
+  const everything = [...items, ...archived];
+  const byId = byIdOf(everything);
+  for (const item of everything) {
+    problems.push(...schemaProblems(item), ...dateProblems(item), ...bodyProblems(item), ...refProblems(item, rm), ...dependsProblems(item, byId, rm.milestones));
+  }
+  for (const item of items) {
+    problems.push(...supersedesProblems(item, byId), ...bucketProblems(item, byId, rm.milestones), ...rankProblems(item));
+  }
+  problems.push(...collisionProblems(items), ...idProblems(everything, rm.milestones));
+  return [...problems, ...linkProblems(rm, items)];
+}
+function sortedNames(names) {
+  return [...names].sort((a, b) => cmp([a], [b])).join(", ");
+}
+function schemaProblems(item) {
+  const [required, optional] = item.archived ? [CLOSED_REQUIRED, CLOSED_OPTIONAL] : [OPEN_REQUIRED, OPEN_OPTIONAL];
+  const problems = [];
+  const fields = new Set(Object.keys(item.meta));
+  const missing = [...required].filter((f) => !fields.has(f));
+  if (missing.length)
+    problems.push(`missing required field(s) ${sortedNames(missing)}`);
+  let unknown = [...fields].filter((f) => !required.has(f) && !optional.has(f));
+  const queue = unknown.filter((f) => QUEUE_FIELDS.has(f));
+  if (item.archived && queue.length) {
+    problems.push(`queue field(s) ${sortedNames(queue)} belong to open items; an archived item has left the queue`);
+    unknown = unknown.filter((f) => !QUEUE_FIELDS.has(f));
+  }
+  if (unknown.length)
+    problems.push(`unknown field(s) ${sortedNames(unknown)}`);
+  if ("id" in item.meta && item.meta.id !== stem(item.path)) {
+    problems.push(`id ${repr(item.meta.id)} does not match its filename`);
+  }
+  if (!SLUG.test(stem(item.path))) {
+    problems.push(`filename ${repr(stem(item.path))} is not a kebab-case slug (lowercase letters, digits, single hyphens)`);
+  }
+  for (const name2 of STRING_FIELDS) {
+    const value = item.meta[name2];
+    if (name2 in item.meta && !(typeof value === "string" && value.trim())) {
+      problems.push(`${name2} must be a non-empty string`);
+    }
+  }
+  if (item.archived && "outcome" in item.meta && !OUTCOMES.includes(item.meta.outcome)) {
+    problems.push(`outcome ${repr(item.meta.outcome)} is not one of ${OUTCOMES.join(", ")}`);
+  }
+  return problems.map((message) => new Problem(item.path, "schema", message));
+}
+function bucketProblems(item, byId, milestones) {
+  if (!("bucket" in item.meta))
+    return [];
+  if (!isBucket(item.bucket)) {
+    return [new Problem(item.path, "bucket", `bucket ${repr(item.meta.bucket)} is not one of ${BUCKETS.join(", ")}`)];
+  }
+  const problems = [];
+  const blocked = truthy(item.meta.blocked_on);
+  if (item.bucket === "later" && !blocked && !waitsOnLater(item, byId, milestones)) {
+    problems.push("a 'later' item must name what it is blocked_on, or depend on another 'later' item");
+  }
+  if (item.bucket !== "later" && blocked) {
+    problems.push(`blocked_on belongs to a 'later' item; this one is ${repr(item.bucket)}`);
+  }
+  return problems.map((message) => new Problem(item.path, "bucket", message));
+}
+function isBucket(bucket) {
+  return BUCKETS.includes(bucket);
+}
+function byIdOf(everything) {
+  const byId = /* @__PURE__ */ new Map();
+  for (const item of everything)
+    if (!byId.has(item.id))
+      byId.set(item.id, item);
+  return byId;
+}
+function dependsOn(item) {
+  const deps = "depends_on" in item.meta ? item.meta.depends_on : [];
+  return Array.isArray(deps) && deps.every((d) => typeof d === "string") ? deps : [];
+}
+function position(item) {
+  if (item.archived || !isBucket(item.bucket) || item.rank <= 0)
+    return null;
+  return [BUCKETS.indexOf(item.bucket), item.rank];
+}
+function positionKey(item, fallback = BUCKETS.length) {
+  return position(item) ?? [fallback, 0];
+}
+function after(a, b) {
+  return cmp(a, b) >= 0;
+}
+function due(item, milestones) {
+  const mid = item.meta.milestone;
+  return typeof mid === "string" ? milestones.get(mid) : void 0;
+}
+function awaited(item, byId, milestones) {
+  return dependsOn(item).filter((d) => !byId.has(d) && milestones.has(d)).map((d) => milestones.get(d));
+}
+function pending(item, byId, milestones) {
+  return awaited(item, byId, milestones).filter((m) => m.reached === null);
+}
+function dueBefore(item, byId, milestones) {
+  const waits = pending(item, byId, milestones);
+  if (!waits.length)
+    return [];
+  const latest = Math.max(...waits.map((m) => m.date.ordinal));
+  const found = [...byId.values()].filter((other) => {
+    const m = other !== item && !other.archived ? due(other, milestones) : void 0;
+    return m !== void 0 && m.date.ordinal <= latest;
+  });
+  return found.sort((a, b) => cmp(positionKey(a), positionKey(b)));
+}
+function mustFollow(item, other, byId, milestones) {
+  return dependsOn(item).includes(other.id) || dueBefore(item, byId, milestones).some((o) => o.id === other.id);
+}
+function waitsOnLater(item, byId, milestones) {
+  const before = [...dependsOn(item).map((d) => byId.get(d)), ...dueBefore(item, byId, milestones)];
+  return before.some((other) => other && !other.archived && other.bucket === "later");
+}
+function latestOf(milestones) {
+  return milestones.reduce((best, m) => m.date.ordinal > best.date.ordinal ? m : best);
+}
+function dependsProblems(item, byId, milestones) {
+  const deps = "depends_on" in item.meta ? item.meta.depends_on : [];
+  if (!(Array.isArray(deps) && deps.every((d) => typeof d === "string" && d.trim()))) {
+    return [new Problem(item.path, "depends", 'depends_on must be a list of item ids, e.g. ["other-item"]')];
+  }
+  if (item.archived)
+    return [];
+  const problems = [];
+  const mine = due(item, milestones);
+  const mid = item.meta.milestone;
+  if (typeof mid === "string" && mine === void 0) {
+    problems.push(`is due for milestone ${repr(mid)}, which roadmap.toml does not declare`);
+  } else if (mine?.reached) {
+    problems.push(`is due for ${repr(mine.id)}, which was reached on ${mine.reached}; re-target the item, or remove \`reached\` from the milestone`);
+  }
+  if (new Set(deps).size !== deps.length)
+    problems.push("depends_on names an item more than once");
+  for (const depId of new Set(deps)) {
+    const dep = byId.get(depId);
+    const waitsFor = dep === void 0 ? milestones.get(depId) : void 0;
+    const here2 = position(item);
+    const there = dep ? position(dep) : null;
+    const later = mine && dep && !dep.archived ? due(dep, milestones) : void 0;
+    if (depId === item.id) {
+      problems.push("depends on itself");
+    } else if (waitsFor) {
+      if (mine && waitsFor.reached === null && waitsFor.date.ordinal >= mine.date.ordinal) {
+        problems.push(`is due for ${repr(mine.id)} (${mine.date}) but waits on ${repr(depId)} (${waitsFor.date})`);
+      }
+    } else if (dep === void 0) {
+      problems.push(`depends on ${repr(depId)}, which is not an open or archived item, or a declared milestone`);
+    } else if (dep.archived && dep.meta.outcome === "declined") {
+      problems.push(`depends on ${repr(depId)}, which was declined; drop the dependency or re-scope this item`);
+    } else if (here2 && there && after(there, here2)) {
+      problems.push(`depends on ${repr(depId)} (${repr(dep.bucket)}, rank ${dep.rank}), which must come first: in an earlier bucket, or higher in ${repr(item.bucket)}`);
+    } else if (mine && later && later.date.ordinal > mine.date.ordinal) {
+      problems.push(`is due for ${repr(mine.id)} (${mine.date}) but depends on ${repr(depId)}, which is due later, for ${repr(later.id)} (${later.date})`);
+    }
+  }
+  const here = position(item);
+  const late = here ? dueBefore(item, byId, milestones).filter((o) => {
+    const there = position(o);
+    return there !== null && after(there, here);
+  }) : [];
+  const other = late[late.length - 1];
+  if (other) {
+    const latest = latestOf(pending(item, byId, milestones));
+    problems.push(`depends on milestone ${repr(latest.id)} (${latest.date}), but ${repr(other.id)} (${repr(other.bucket)}, rank ${other.rank}) is due by then and must come first: in an earlier bucket, or higher in ${repr(item.bucket)}`);
+  }
+  return problems.map((message) => new Problem(item.path, "depends", message));
+}
+function supersedesProblems(item, byId) {
+  const oldId = item.meta.supersedes;
+  if (typeof oldId !== "string" || !oldId.trim())
+    return [];
+  const old = byId.get(oldId);
+  let message;
+  if (oldId === item.id)
+    message = "supersedes itself";
+  else if (old === void 0 || !old.archived)
+    message = `supersedes ${repr(oldId)}, which is not an archived item`;
+  else if (old.meta.outcome !== "declined") {
+    message = `supersedes ${repr(oldId)}, which ${str(old.meta.outcome)}; use depends_on for follow-up work`;
+  } else
+    return [];
+  return [new Problem(item.path, "supersedes", message)];
+}
+function rankProblems(item) {
+  const rank2 = item.meta.rank;
+  if (rank2 === void 0 || isInt(rank2) && rank2 > 0)
+    return [];
+  return [new Problem(item.path, "rank", `rank must be a positive integer, not ${repr(rank2)}`)];
+}
+function dateProblems(item) {
+  const problems = DATE_FIELDS.filter((name2) => name2 in item.meta && !(item.meta[name2] instanceof Day)).map((name2) => new Problem(item.path, "dates", `${name2} must be a bare TOML date (2026-09-06), not ${repr(item.meta[name2])}`));
+  const filed = item.meta.filed;
+  if (filed instanceof Day) {
+    for (const name2 of DATE_FIELDS.slice(1)) {
+      const value = item.meta[name2];
+      if (value instanceof Day && value.ordinal < filed.ordinal) {
+        problems.push(new Problem(item.path, "dates", `${name2} ${value} is before filed ${filed}`));
+      }
+    }
+  }
+  return problems;
+}
+function bodyProblems(item) {
+  if (item.body.replace(COMMENT, "").trim())
+    return [];
+  return [new Problem(item.path, "body", "has no prose; an item with only a title is not an item")];
+}
+function refProblems(item, rm) {
+  const refs = "refs" in item.meta ? item.meta.refs : {};
+  if (!isDict(refs))
+    return [new Problem(item.path, "refs", "refs must be a table of lists, e.g. [refs] files = [...]")];
+  const problems = [];
+  for (const [kind, entries] of Object.entries(refs)) {
+    if (!(Array.isArray(entries) && entries.every((e) => typeof e === "string"))) {
+      problems.push(`refs.${kind} must be a list of strings`);
+      continue;
+    }
+    if (item.archived)
+      continue;
+    const templates = rm.refKinds.get(kind);
+    if (templates === void 0) {
+      problems.push(`unknown ref kind ${repr(kind)}; roadmap.toml declares ${sortedNames(rm.refKinds.keys())}`);
+      continue;
+    }
+    for (const entry of entries) {
+      if (!resolves(rm.root, templates, entry)) {
+        const where = templates.length === 1 && templates[0] === "{}" ? "does not exist" : `matches none of ${templates.join(", ")}`;
+        problems.push(`refs.${kind} ${repr(entry)} ${where}`);
+      }
+    }
+  }
+  return problems.map((message) => new Problem(item.path, "refs", message));
+}
+function resolves(root, templates, entry) {
+  return templates.some((t) => globExists(root, t, entry));
+}
+function globExists(root, template, entry) {
+  const glyphs = [];
+  const [head, ...tails] = template.split("{}");
+  const push = (text, literal) => {
+    for (const char of text)
+      glyphs.push({ char, literal });
+  };
+  push(head ?? "", false);
+  for (const tail of tails) {
+    push(entry, true);
+    push(tail, false);
+  }
+  const absolute = glyphs[0]?.char === "/";
+  const segments = [[]];
+  for (const glyph of glyphs) {
+    if (glyph.char === "/")
+      segments.push([]);
+    else
+      segments[segments.length - 1]?.push(glyph);
+  }
+  const parts = segments.filter((s) => s.length);
+  return walk(absolute ? "/" : root, parts);
+}
+function isMagic(segment) {
+  return segment.some((g) => !g.literal && "*?[".includes(g.char));
+}
+function walk(base, parts) {
+  const [segment, ...rest] = parts;
+  if (segment === void 0)
+    return lexists(base);
+  if (!isMagic(segment)) {
+    const next = join3(base, segment.map((g) => g.char).join(""));
+    return rest.length ? walk(next, rest) : lexists(next);
+  }
+  if (!isDir(base))
+    return false;
+  const pattern = segmentRegex(segment);
+  const hidden = segment[0]?.char === ".";
+  let names;
+  try {
+    names = readdirSync2(base);
+  } catch {
+    return false;
+  }
+  return names.some((name2) => {
+    if (!hidden && name2.startsWith("."))
+      return false;
+    if (!pattern.test(name2))
+      return false;
+    const path = join3(base, name2);
+    return rest.length ? isDir(path) && walk(path, rest) : true;
+  });
+}
+function segmentRegex(segment) {
+  let source = "";
+  for (let i = 0; i < segment.length; i++) {
+    const { char, literal } = segment[i];
+    if (literal)
+      source += escapeRegex(char);
+    else if (char === "*")
+      source += "[\\s\\S]*";
+    else if (char === "?")
+      source += "[\\s\\S]";
+    else if (char === "[") {
+      let j = i + 1;
+      if (j < segment.length && segment[j]?.char === "!")
+        j++;
+      if (j < segment.length && segment[j]?.char === "]")
+        j++;
+      while (j < segment.length && segment[j]?.char !== "]")
+        j++;
+      if (j >= segment.length)
+        source += "\\[";
+      else {
+        let body = segment.slice(i + 1, j).map((g) => g.char).join("");
+        if (body.startsWith("!"))
+          body = `^${body.slice(1)}`;
+        else if (body.startsWith("^"))
+          body = `\\${body}`;
+        source += `[${body.replace(/\\/g, "\\\\")}]`;
+        i = j;
+      }
+    } else
+      source += escapeRegex(char);
+  }
+  return new RegExp(`^${source}$`);
+}
+function escapeRegex(char) {
+  return char.replace(/[.*+?^${}()|[\]\\/-]/g, "\\$&");
+}
+function collisionProblems(items) {
+  const problems = [];
+  const ranks = /* @__PURE__ */ new Map();
+  for (const item of items) {
+    if (!isBucket(item.bucket) || item.rank <= 0)
+      continue;
+    const key = `${item.bucket}\0${item.rank}`;
+    const other = ranks.get(key);
+    if (other === void 0)
+      ranks.set(key, item.path);
+    else if (other !== item.path) {
+      problems.push(new Problem(item.path, "rank", `rank ${item.rank} is already taken in ${repr(item.bucket)} by ${other}`));
+    }
+  }
+  return problems;
+}
+function idProblems(everything, milestones) {
+  const problems = [];
+  const seen = /* @__PURE__ */ new Map();
+  for (const item of everything) {
+    if (milestones.has(item.id)) {
+      problems.push(new Problem(item.path, "ids", `id ${repr(item.id)} is also a milestone in roadmap.toml`));
+    }
+    const first = seen.get(item.id);
+    if (first === void 0) {
+      seen.set(item.id, item);
+      continue;
+    }
+    const message = first.archived !== item.archived ? `id ${repr(item.id)} is both open and archived (also ${first.path})` : `duplicate id ${repr(item.id)}, also in ${first.path}`;
+    problems.push(new Problem(item.path, "ids", message));
+  }
+  return problems;
+}
+function maskCode(text) {
+  const out2 = [];
+  let fence = null;
+  for (const line of splitlines(text, true)) {
+    const marker = /^\s{0,3}(`{3,}|~{3,})/.exec(line)?.[1];
+    if (fence === null && marker) {
+      fence = marker;
+    } else if (fence !== null) {
+      if (marker && marker[0] === fence[0] && marker.length >= fence.length)
+        fence = null;
+    } else {
+      out2.push(line.replace(/(`+).+?\1/g, (m) => " ".repeat(m.length)));
+      continue;
+    }
+    out2.push(line.replace(/[^\n]/g, " "));
+  }
+  return out2.join("");
+}
+function links(text) {
+  const masked2 = maskCode(text);
+  const found = [];
+  for (const pattern of [INLINE_LINK, REFERENCE_LINK]) {
+    for (const match of masked2.matchAll(pattern)) {
+      let [start, end] = match.indices?.[1] ?? [0, 0];
+      let target = text.slice(start, end);
+      if (target.startsWith("<"))
+        [start, end, target] = [start + 1, end - 1, target.slice(1, -1)];
+      found.push([start, end, target]);
+    }
+  }
+  return found.sort((a, b) => cmp(a, b));
+}
+function localPart(target) {
+  if (!target || SCHEME.test(target) || target.startsWith("#") || target.startsWith("/"))
+    return null;
+  const cuts = [target.indexOf("#"), target.indexOf("?")].filter((i) => i !== -1);
+  const cut = cuts.length ? Math.min(...cuts) : target.length;
+  return target.slice(0, cut) ? [target.slice(0, cut), target.slice(cut)] : null;
+}
+function linkProblems(rm, items) {
+  const problems = [];
+  const generated = /* @__PURE__ */ new Map([
+    [rm.readme, [INDEX_BEGIN, INDEX_END]],
+    [rm.done, [DONE_BEGIN, DONE_END]]
+  ]);
+  const paths = [...items.map((i) => i.path), ...[rm.readme, rm.done].filter(exists)];
+  for (const path of paths) {
+    const text = readText(path);
+    const markers = generated.get(path);
+    const skip = markers ? blockSpan(text, markers[0], markers[1]) : null;
+    for (const [start, , target] of links(text)) {
+      if (skip && skip[0] <= start && start < skip[1])
+        continue;
+      const local2 = localPart(target);
+      if (local2 && !exists(join3(parent(path), unquote(local2[0])))) {
+        const line = text.slice(0, start).split("\n").length;
+        problems.push(new Problem(path, "links", `links to ${repr(target)}, which does not exist`, line));
+      }
+    }
+  }
+  return problems;
+}
+function retargetLinks(text, before, after2, moves) {
+  const normal = new Map([...moves].map(([k, v]) => [normpath(k), normpath(v)]));
+  const pieces = [];
+  let last = 0;
+  for (const [start, end, target] of links(text)) {
+    const local2 = localPart(target);
+    if (local2 === null)
+      continue;
+    let resolved = normpath(join3(before, unquote(local2[0])));
+    resolved = normal.get(resolved) ?? resolved;
+    if (normpath(join3(after2, unquote(local2[0]))) === resolved)
+      continue;
+    pieces.push(text.slice(last, start), relpath(resolved, after2) + local2[1]);
+    last = end;
+  }
+  return pieces.join("") + text.slice(last);
+}
+var COMMENT, INLINE_LINK, REFERENCE_LINK, SCHEME;
+var init_rules = __esm({
+  "dist/rules.js"() {
+    "use strict";
+    init_model();
+    init_pathlib();
+    init_py();
+    init_render();
+    COMMENT = /<!--[\s\S]*?-->/g;
+    INLINE_LINK = /\]\(\s*(<[^>\n]*>|[^)\s]+)/dg;
+    REFERENCE_LINK = /^ {0,3}\[[^\]\n]+\]:[ \t]*(<[^>\n]*>|\S+)/dgm;
+    SCHEME = /^[A-Za-z][A-Za-z0-9+.-]*:/;
+  }
+});
+
+// dist/render.js
+import { writeFileSync } from "node:fs";
+function renderIndex(items, archived = [], milestones = /* @__PURE__ */ new Map()) {
+  const byId = byIdOf([...items, ...archived]);
+  const lines2 = [INDEX_BEGIN, ""];
+  const graph = renderGraph(items, milestones);
+  if (graph.length)
+    lines2.push(...graph, "");
+  else if (items.length)
+    lines2.push("*No open item depends on another or on a milestone, so there is no chart.*", "");
+  for (const bucket of BUCKETS) {
+    const inBucket = items.filter((i) => i.bucket === bucket);
+    lines2.push(`### ${BUCKET_TITLES[bucket]} (${inBucket.length})`, "");
+    if (!inBucket.length) {
+      lines2.push("*Empty.*", "");
+      continue;
+    }
+    for (const item of inBucket) {
+      lines2.push(`${item.rank}. [${item.title}](items/${name(item.path)}) \u2014 filed ${str(item.meta.filed)}${note(item, byId, milestones)}`);
+    }
+    lines2.push("");
+  }
+  lines2.push(INDEX_END);
+  return lines2.join("\n");
+}
+function renderGraph(items, milestones = /* @__PURE__ */ new Map()) {
+  const queued = items.filter((i) => isBucket(i.bucket));
+  const ids = new Set(queued.map((i) => i.id));
+  const arrows = queued.flatMap((i) => dependsOn(i).filter((d) => ids.has(d) && d !== i.id).map((d) => `  ${node(d)} --> ${node(i.id)}`));
+  const dueFor = queued.flatMap((i) => {
+    const m = due(i, milestones);
+    return m ? [[i, m]] : [];
+  });
+  const byId = byIdOf(items);
+  const waits = queued.flatMap((i) => pending(i, byId, milestones).map((m) => [i, m]));
+  if (!(arrows.length || dueFor.length || waits.length))
+    return [];
+  const lines2 = ["```mermaid", "flowchart LR"];
+  const buckets = BUCKETS.filter((b) => queued.some((i) => i.bucket === b));
+  for (const bucket of buckets) {
+    lines2.push(`  subgraph b_${bucket} ["${BUCKET_TITLES[bucket]}"]`);
+    for (const i of queued.filter((i2) => i2.bucket === bucket)) {
+      lines2.push(`    ${node(i.id)}["${i.rank} \xB7 ${label(short(i.title))}"]`);
+    }
+    lines2.push("  end");
+  }
+  if (buckets.length > 1)
+    lines2.push(`  ${buckets.map((b) => `b_${b}`).join(" ~~~ ")}`);
+  lines2.push(...arrows);
+  const named = new Map([...dueFor, ...waits].map(([, m]) => [m.id, m]));
+  for (const m of [...named.values()].sort((a, b) => cmp([a.date.ordinal, a.id], [b.date.ordinal, b.id]))) {
+    lines2.push(`  ${node(m.id, "m_")}{{"${label(String(m))}"}}`);
+  }
+  lines2.push(...dueFor.map(([i, m]) => `  ${node(i.id)} --> ${node(m.id, "m_")}`));
+  lines2.push(...waits.map(([i, m]) => `  ${node(m.id, "m_")} --> ${node(i.id)}`));
+  const waiting = new Set(queued.filter((i) => dependsOn(i).some((d) => byId.get(d) && !byId.get(d)?.archived)).map((i) => i.id));
+  for (const [i] of waits)
+    waiting.add(i.id);
+  const ready = queued.filter((i) => i.bucket !== "later" && !waiting.has(i.id)).map((i) => node(i.id));
+  if (ready.length)
+    lines2.push("  classDef ready stroke-width: 3px", `  class ${ready.join(",")} ready`);
+  const later = queued.filter((i) => i.bucket === "later").map((i) => node(i.id));
+  if (later.length)
+    lines2.push("  classDef later stroke-dasharray: 5 5", `  class ${later.join(",")} later`);
+  lines2.push("```");
+  return lines2;
+}
+function node(slug, prefix = "i_") {
+  return prefix + slug.replaceAll("-", "_");
+}
+function short(title, limit = 40) {
+  if (len(title) <= limit)
+    return title;
+  const cut = Array.from(title).slice(0, limit - 1).join("");
+  const word = cut.includes(" ") ? cut.slice(0, cut.lastIndexOf(" ")) : cut;
+  return `${word.replace(/[ ,;:-]+$/, "")}\u2026`;
+}
+function label(title) {
+  for (const [char, code] of [
+    ["#", "#35;"],
+    ['"', "#quot;"],
+    ["<", "#lt;"],
+    [">", "#gt;"],
+    ["`", "#96;"]
+  ]) {
+    title = title.replaceAll(char, code);
+  }
+  return title;
+}
+function note(item, byId, milestones) {
+  let text = "";
+  const { blocked_on: blocked, gate } = item.meta;
+  if (truthy(blocked))
+    text = `<br>  **Blocked on:** ${str(blocked)}`;
+  else if (truthy(gate))
+    text = `<br>  **Gate:** ${str(gate)}`;
+  const mid = item.meta.milestone;
+  if (typeof mid === "string")
+    text += `<br>  **Due for:** ${String(milestones.get(mid) ?? mid)}`;
+  const deps = dependsOn(item);
+  if (deps.length)
+    text += `<br>  **Depends on:** ${deps.map((d) => dependency(d, byId, milestones)).join(", ")}`;
+  const oldId = item.meta.supersedes;
+  if (typeof oldId === "string")
+    text += `<br>  **Supersedes:** ${dependency(oldId, byId, milestones)}`;
+  return text;
+}
+function dependency(depId, byId, milestones) {
+  const dep = byId.get(depId);
+  if (dep === void 0) {
+    const m = milestones.get(depId);
+    if (m === void 0)
+      return depId;
+    return m.reached ? `${m.title} (${m.date}, reached ${m.reached})` : String(m);
+  }
+  if (dep.archived)
+    return `[${dep.title}](archive/${name(dep.path)}) (${str(dep.meta.outcome)})`;
+  return `[${dep.title}](items/${name(dep.path)})`;
+}
+function renderDone(archived, items = [], milestones = /* @__PURE__ */ new Map()) {
+  const retries = /* @__PURE__ */ new Map();
+  for (const other of [...items, ...archived]) {
+    const oldId = other.meta.supersedes;
+    if (typeof oldId === "string")
+      retries.set(oldId, [...retries.get(oldId) ?? [], other]);
+  }
+  const lines2 = [DONE_BEGIN, ""];
+  if (!archived.length)
+    lines2.push("*Empty.*", "");
+  const named = doneMilestones(archived, milestones);
+  if (named.size) {
+    lines2.push(`### Milestones (${named.size})`, "");
+    for (const [mid, group] of named) {
+      const counts = ["shipped", "declined"].map((o) => [group.filter((i) => str(i.meta.outcome) === o).length, o]).filter(([n]) => n).map(([n, o]) => `${n} ${o}`).join(", ");
+      const m = milestones.get(mid);
+      lines2.push(`- **${m ? m.title : mid}**${m ? ` \u2014 ${m.date}` : ""}: ${counts}`);
+    }
+    lines2.push("");
+  }
+  const groups = /* @__PURE__ */ new Map();
+  for (const item of archived) {
+    const month = Array.from("closed" in item.meta ? str(item.meta.closed) : "undated").slice(0, 7).join("");
+    groups.set(month, [...groups.get(month) ?? [], item]);
+  }
+  for (const [month, group] of groups) {
+    lines2.push(`### ${month} (${group.length})`, "");
+    for (const item of group) {
+      const shippedAs = truthy(item.meta.shipped_as) ? ` as \`${str(item.meta.shipped_as)}\`` : "";
+      let superseded = "";
+      const by = retries.get(item.id);
+      if (item.meta.outcome === "declined" && by?.length) {
+        const linked2 = by.map((o) => `[${o.title}](${o.archived ? "archive" : "items"}/${name(o.path)})`);
+        superseded = ` \u2014 superseded by ${linked2.join(", ")}`;
+      }
+      const mid = item.meta.milestone;
+      const dueFor = typeof mid === "string" ? ` \u2014 for ${String(milestones.get(mid) ?? mid)}` : "";
+      lines2.push(`- **${str(item.meta.outcome)}** [${item.title}](archive/${name(item.path)}) \u2014 closed ${str(item.meta.closed)}${shippedAs}${dueFor}${superseded}`);
+    }
+    lines2.push("");
+  }
+  lines2.push(DONE_END);
+  return lines2.join("\n");
+}
+function doneMilestones(archived, milestones) {
+  const named = /* @__PURE__ */ new Map();
+  for (const item of archived) {
+    const mid = item.meta.milestone;
+    if (typeof mid === "string")
+      named.set(mid, [...named.get(mid) ?? [], item]);
+  }
+  const keys = [...named.keys()];
+  const declared = keys.filter((mid) => milestones.has(mid)).sort((a, b) => {
+    const [x, y] = [milestones.get(a), milestones.get(b)];
+    return cmp([y.date.ordinal, b], [x.date.ordinal, a]);
+  });
+  const undeclared = keys.filter((mid) => !milestones.has(mid)).sort((a, b) => cmp([a], [b]));
+  return new Map([...declared, ...undeclared].map((mid) => [mid, named.get(mid)]));
+}
+function blockSpan(text, begin, end) {
+  const prefix = (begin.split(":")[0] ?? begin).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const opening = new RegExp(`${prefix}.*?-->`).exec(text);
+  const stop = opening ? text.indexOf(end, opening.index + opening[0].length) : -1;
+  return opening && stop !== -1 ? [opening.index, stop + end.length] : null;
+}
+function splice(text, begin, end, block, path) {
+  const span = blockSpan(text, begin, end);
+  if (span === null)
+    throw new UsageError(`${path}: generated-block markers not found; expected ${begin} ... ${end}`);
+  return text.slice(0, span[0]) + block + text.slice(span[1]);
+}
+function generatedTargets(rm, items, archived) {
+  return [
+    [rm.readme, INDEX_BEGIN, INDEX_END, renderIndex(items, archived, rm.milestones)],
+    [rm.done, DONE_BEGIN, DONE_END, renderDone(archived, items, rm.milestones)]
+  ];
+}
+function generatedProblems(rm, items, archived) {
+  const problems = [];
+  for (const [path, begin, end, block] of generatedTargets(rm, items, archived)) {
+    if (!exists(path)) {
+      problems.push(new Problem(path, "generated", "is missing; `roadmap init` writes one"));
+      continue;
+    }
+    const text = readText(path);
+    let stale;
+    try {
+      stale = text !== splice(text, begin, end, block, path);
+    } catch (exc) {
+      if (!(exc instanceof UsageError))
+        throw exc;
+      problems.push(new Problem(path, "generated", `markers not found; expected ${begin} ... ${end}`));
+      continue;
+    }
+    if (stale)
+      problems.push(new Problem(path, "generated", "generated block is stale; run `roadmap index`"));
+  }
+  return problems;
+}
+function generatedChanges(rm, texts = /* @__PURE__ */ new Map()) {
+  const [items, archived] = load(rm);
+  const changes = [];
+  for (const [path, begin, end, block] of generatedTargets(rm, items, archived)) {
+    const text = texts.get(path) ?? readText(path);
+    const updated = splice(text, begin, end, block, path);
+    if (updated !== text)
+      changes.push([path, updated]);
+  }
+  return changes;
+}
+function writeGenerated(rm) {
+  const changes = generatedChanges(rm);
+  for (const [path, text] of changes)
+    writeFileSync(path, text);
+  return changes.map(([path]) => path);
+}
+var init_render = __esm({
+  "dist/render.js"() {
+    "use strict";
+    init_model();
+    init_pathlib();
+    init_py();
+    init_rules();
+  }
+});
+
+// dist/commands.js
+import { spawnSync } from "node:child_process";
+import { mkdirSync, unlinkSync, writeFileSync as writeFileSync2 } from "node:fs";
+function out(line) {
+  process.stdout.write(`${line}
+`);
+}
+function err(line) {
+  process.stderr.write(`${line}
+`);
+}
+function check(rm, base = null) {
+  const [items, archived, problems] = load(rm);
+  problems.push(...validate(rm, items, archived), ...generatedProblems(rm, items, archived));
+  if (base !== null)
+    problems.push(...appendOnlyProblems(rm, base));
+  return problems;
+}
+function today(args) {
+  return args.date ?? Day.today();
+}
+function openItem(rm, itemId) {
+  const path = join3(rm.itemsDir, `${itemId}.md`);
+  if (!exists(path)) {
+    const where = exists(join3(rm.archiveDir, `${itemId}.md`)) ? " it is already closed" : "";
+    throw new UsageError(`no open item ${repr(itemId)} in ${rm.itemsDir}${where ? `;${where}` : ""}`);
+  }
+  try {
+    return parse2(path);
+  } catch (exc) {
+    if (exc instanceof FrontmatterError)
+      throw new UsageError(exc.message);
+    throw exc;
+  }
+}
+function nextRank(rm, bucket) {
+  const [items] = load(rm);
+  return 1 + Math.max(0, ...items.filter((i) => i.bucket === bucket).map((i) => i.rank));
+}
+function renumbered(rm, items, archived) {
+  const byId = byIdOf([...items, ...archived]);
+  const texts = /* @__PURE__ */ new Map();
+  for (const bucket of BUCKETS) {
+    const tied = /* @__PURE__ */ new Map();
+    const sorted = [...items].sort((a, b) => cmp([a.rank, str(a.meta.filed), a.id], [b.rank, str(b.meta.filed), b.id]));
+    for (const item of sorted) {
+      if (item.bucket === bucket && item.rank > 0)
+        tied.set(item.rank, [...tied.get(item.rank) ?? [], item]);
+    }
+    const ordered = [...tied.values()].flatMap((group) => dependenciesFirst(group, byId, rm.milestones));
+    ordered.forEach((item, index) => {
+      if (item.rank !== index + 1)
+        texts.set(item.path, editFrontmatter(item.path, { assign: { rank: index + 1 } }));
+    });
+  }
+  return texts;
+}
+function dependenciesFirst(group, byId, milestones) {
+  const ordered = [];
+  let rest = [...group];
+  while (rest.length) {
+    const ready = rest.find((i) => !rest.some((o) => o !== i && mustFollow(i, o, byId, milestones))) ?? rest[0];
+    ordered.push(ready);
+    rest = rest.filter((i) => i !== ready);
+  }
+  return ordered;
+}
+function refuseIfBreaking(rm, changes, doing) {
+  const [items, archived] = load(rm);
+  const before = [...items, ...archived];
+  const after2 = [
+    ...before.filter((i) => !changes.has(i.path)),
+    ...[...changes.values()].filter((i) => i !== null)
+  ];
+  const problems = (everything) => {
+    const byId = byIdOf(everything);
+    const found = [];
+    for (const item of everything) {
+      found.push(...dependsProblems(item, byId, rm.milestones));
+      if (!item.archived) {
+        found.push(...bucketProblems(item, byId, rm.milestones), ...supersedesProblems(item, byId));
+      }
+    }
+    return found;
+  };
+  const known = new Set(problems(before).map((p) => p.key));
+  const fresh = problems(after2).filter((p) => !known.has(p.key));
+  if (fresh.length) {
+    throw new UsageError(`${doing} would break the roadmap:
+${fresh.map((p) => `  ${p}`).join("\n")}`);
+  }
+}
+function parsed(texts) {
+  return new Map([...texts].map(([path, text]) => [path, parse2(path, false, text)]));
+}
+function report(problems) {
+  if (problems.length) {
+    err(`${problems.length} roadmap problem(s):`);
+    err(problems.map(String).join("\n"));
+    return 1;
+  }
+  return 0;
+}
+function cmdCheck(rm, args) {
+  const code = report(check(rm, args.base ?? null));
+  if (code)
+    return code;
+  const [items, archived] = load(rm);
+  out(`Roadmap OK: ${items.length} open, ${archived.length} archived.`);
+  return 0;
+}
+function cmdReview(rm, args) {
+  const [items, , problems] = load(rm);
+  if (problems.length) {
+    err("Fix these first; `check` reports them too.");
+    return report(problems);
+  }
+  const now = today(args);
+  const byId = byIdOf(items);
+  let found = false;
+  const passed = [...rm.milestones.values()].filter((m) => m.reached === null && m.date.ordinal < now.ordinal).sort((a, b) => cmp([a.date.ordinal, a.id], [b.date.ordinal, b.id]));
+  for (const m of passed) {
+    const dueFor = items.filter((i) => due(i, rm.milestones) === m).map((i) => i.id);
+    const waiting = items.filter((i) => awaited(i, byId, rm.milestones).includes(m)).map((i) => i.id);
+    if (!(dueFor.length || waiting.length))
+      continue;
+    if (!found) {
+      out("Milestones that have passed but aren't marked reached, and open items still name them (once one is met, add reached = <date> to it in roadmap.toml; if it slipped, re-date it or re-target the items due for it):");
+      found = true;
+    }
+    const names = [
+      ...dueFor.length ? [`due: ${dueFor.join(", ")}`] : [],
+      ...waiting.length ? [`waiting: ${waiting.join(", ")}`] : []
+    ];
+    out(`  ${m.id}: ${m}, ${now.ordinal - m.date.ordinal} days ago${names.length ? `; ${names.join("; ")}` : ""}`);
+  }
+  const [committed, note2] = lastCommits(rm);
+  const stale = [];
+  const queued = items.filter((i) => i.bucket === "now" || i.bucket === "next").sort((a, b) => cmp(positionKey(a, 9), positionKey(b, 9)));
+  for (const item of queued) {
+    const dates = [item.meta.filed, item.meta.updated, committedDate(committed, item)].filter((d) => d instanceof Day);
+    const touched = dates.reduce((best, d) => best === null || d.ordinal > best.ordinal ? d : best, null);
+    if (touched && now.ordinal - touched.ordinal >= args.days) {
+      stale.push(`  ${item.bucket} ${item.rank}  ${item.id}  last touched ${touched} (${now.ordinal - touched.ordinal} days ago)`);
+    }
+  }
+  if (stale.length) {
+    out(`Now and Next items untouched for ${args.days} days or more (re-argue, move or close them):`);
+    out(stale.join("\n"));
+    found = true;
+  }
+  if (note2)
+    out(note2);
+  if (!found)
+    out("Nothing to review.");
+  return 0;
+}
+function cmdIndex(rm, args) {
+  let [items, archived, problems] = load(rm);
+  if (args.renumber && !problems.length) {
+    const texts = renumbered(rm, items, archived);
+    refuseIfBreaking(rm, parsed(texts), "renumbering");
+    for (const [path, text] of texts)
+      writeFileSync2(path, text);
+    if (texts.size)
+      out(`Renumbered ${[...texts.keys()].map(stem).join(", ")}.`);
+    [items, archived, problems] = load(rm);
+  }
+  const code = report([...problems, ...validate(rm, items, archived)]);
+  if (code)
+    return code;
+  const written = writeGenerated(rm);
+  out(written.length ? `Wrote ${written.join(", ")}.` : "Index already up to date.");
+  return 0;
+}
+function checkNewId(rm, newId) {
+  if (!SLUG.test(newId)) {
+    throw new UsageError(`id ${repr(newId)} is not a kebab-case slug (lowercase letters, digits, single hyphens)`);
+  }
+  for (const existing of [join3(rm.itemsDir, `${newId}.md`), join3(rm.archiveDir, `${newId}.md`)]) {
+    if (exists(existing))
+      throw new UsageError(`${existing} already exists; ids are never reused`);
+  }
+  if (rm.milestones.has(newId)) {
+    throw new UsageError(`${repr(newId)} is a milestone in ${join3(rm.dir, "roadmap.toml")}; pick another id`);
+  }
+}
+function cmdNew(rm, args) {
+  checkNewId(rm, args.id);
+  if (args.blocked_on && args.bucket !== "later" || args.bucket === "later" && !(args.blocked_on || args.depends_on.length)) {
+    throw new UsageError("--blocked-on is required for a 'later' item that depends on no other 'later' item, and forbidden for any other");
+  }
+  const meta = { id: args.id, title: args.title, bucket: args.bucket, rank: nextRank(rm, args.bucket) };
+  meta.filed = today(args);
+  if (args.gate)
+    meta.gate = args.gate;
+  if (args.blocked_on)
+    meta.blocked_on = args.blocked_on;
+  if (args.milestone)
+    meta.milestone = args.milestone;
+  if (args.supersedes)
+    meta.supersedes = args.supersedes;
+  if (args.depends_on.length)
+    meta.depends_on = args.depends_on;
+  const refs = {};
+  for (const ref of args.ref) {
+    const sep2 = ref.indexOf(":");
+    const [kind, value] = sep2 === -1 ? [ref, ""] : [ref.slice(0, sep2), ref.slice(sep2 + 1)];
+    if (sep2 === -1 || !kind || !value) {
+      throw new UsageError(`--ref ${repr(ref)} must look like KIND:VALUE, e.g. files:src/app.py`);
+    }
+    refs[kind] = [...refs[kind] ?? [], value];
+  }
+  const path = join3(rm.itemsDir, `${args.id}.md`);
+  const text = itemText(meta, refs, args.body || PLACEHOLDER);
+  refuseIfBreaking(rm, parsed(/* @__PURE__ */ new Map([[path, text]])), `filing ${args.id}`);
+  mkdirSync(rm.itemsDir, { recursive: true });
+  writeFileSync2(path, text);
+  writeGenerated(rm);
+  out(`Created ${path} in ${repr(args.bucket)} at rank ${meta.rank}.`);
+  if (!args.body)
+    out("Its body is a placeholder; `check` fails until the prose is written.");
+  return 0;
+}
+function cmdSplit(rm, args) {
+  const item = openItem(rm, args.id);
+  checkNewId(rm, args.new_id);
+  const meta = { id: args.new_id, title: args.title, bucket: item.bucket, rank: item.rank + 1 };
+  meta.filed = today(args);
+  for (const key of ["gate", "blocked_on", "milestone", "depends_on"]) {
+    if (key in item.meta)
+      meta[key] = item.meta[key];
+  }
+  const refs = isDict(item.meta.refs) ? item.meta.refs : {};
+  const path = join3(rm.itemsDir, `${args.new_id}.md`);
+  const [items] = load(rm);
+  const below = items.filter((i) => i.bucket === item.bucket && i.rank > item.rank);
+  const texts = /* @__PURE__ */ new Map([[path, itemText(meta, refs, args.body || PLACEHOLDER)]]);
+  for (const i of below)
+    texts.set(i.path, editFrontmatter(i.path, { assign: { rank: i.rank + 1 } }));
+  refuseIfBreaking(rm, parsed(texts), `splitting ${args.new_id} from ${args.id}`);
+  for (const [p, text] of texts)
+    writeFileSync2(p, text);
+  writeGenerated(rm);
+  out(`Split ${args.new_id} from ${args.id}: rank ${meta.rank} in ${repr(item.bucket)}.`);
+  if (below.length)
+    out(`Shifted ${below.map((i) => i.id).join(", ")} down a rank, below it.`);
+  out(`Narrow ${item.path}'s prose to the part it keeps.`);
+  if (!args.body)
+    out(`${path}'s body is a placeholder; \`check\` fails until the prose is written.`);
+  return 0;
+}
+function cmdList(rm, args) {
+  const [items, , problems] = load(rm);
+  const code = report(problems);
+  if (code)
+    return code;
+  const shown = items.filter((i) => !args.bucket || i.bucket === args.bucket).sort((a, b) => cmp(positionKey(a, 9), positionKey(b, 9)));
+  if (args.json) {
+    out(jsonDumps(shown.map((i) => ({ path: i.path, ...i.meta }))));
+    return 0;
+  }
+  for (const item of shown) {
+    out(`${item.bucket} ${item.rank}  ${item.id}  ${item.title}`);
+    for (const [label2, key] of [
+      ["blocked on", "blocked_on"],
+      ["gate", "gate"],
+      ["due for", "milestone"]
+    ]) {
+      if (truthy(item.meta[key]))
+        out(`    ${label2}: ${str(item.meta[key])}`);
+    }
+    const deps = dependsOn(item);
+    if (deps.length)
+      out(`    depends on: ${deps.join(", ")}`);
+  }
+  if (!shown.length)
+    out("No open items.");
+  return 0;
+}
+function cmdMove(rm, args) {
+  const item = openItem(rm, args.id);
+  const above = args.above ? openItem(rm, args.above) : null;
+  if (above && above.id === item.id)
+    throw new UsageError(`${args.id} cannot go above itself`);
+  if (above && args.bucket && args.bucket !== above.bucket) {
+    throw new UsageError(`--above ${above.id} is in ${repr(above.bucket)}, not ${repr(args.bucket)}`);
+  }
+  const bucket = above ? above.bucket : args.bucket || item.bucket;
+  if (!(args.bucket || args.rank || above))
+    throw new UsageError("give --bucket, --rank or --above");
+  const staying = bucket === item.bucket;
+  if (staying && !(args.rank || above))
+    throw new UsageError(`${item.path} is already in ${repr(bucket)}`);
+  const [items, archived] = load(rm);
+  const byId = byIdOf([...items, ...archived]);
+  if (staying && args.blocked_on) {
+    throw new UsageError("--blocked-on is only for moving an item into 'later' from another bucket");
+  }
+  if (!staying && (args.blocked_on && bucket !== "later" || bucket === "later" && !args.blocked_on && !waitsOnLater(item, byId, rm.milestones))) {
+    throw new UsageError("--blocked-on is required when moving to 'later' an item that depends on no other 'later' item, and forbidden otherwise");
+  }
+  const inBucket = items.filter((i) => i.bucket === bucket && i.rank > 0 && i.id !== item.id);
+  let rank2;
+  if (above) {
+    rank2 = staying && above.rank > item.rank ? above.rank - 1 : above.rank;
+  } else if (args.rank) {
+    rank2 = args.rank;
+  } else {
+    const dependents = inBucket.filter((i) => mustFollow(i, item, byId, rm.milestones));
+    rank2 = dependents.length ? Math.min(...dependents.map((i) => i.rank)) : 1 + Math.max(0, ...inBucket.map((i) => i.rank));
+  }
+  if (staying && rank2 === item.rank)
+    throw new UsageError(`${item.path} is already at rank ${rank2} in ${repr(bucket)}`);
+  let shifts;
+  if (!staying)
+    shifts = inBucket.filter((i) => i.rank >= rank2).map((i) => [i, 1]);
+  else if (rank2 < item.rank)
+    shifts = inBucket.filter((i) => rank2 <= i.rank && i.rank < item.rank).map((i) => [i, 1]);
+  else
+    shifts = inBucket.filter((i) => item.rank < i.rank && i.rank <= rank2).map((i) => [i, -1]);
+  const assign = staying ? { rank: rank2 } : { bucket, rank: rank2, updated: today(args) };
+  if (args.blocked_on)
+    assign.blocked_on = args.blocked_on;
+  const remove = staying || !("blocked_on" in item.meta) ? /* @__PURE__ */ new Set() : /* @__PURE__ */ new Set(["blocked_on"]);
+  const texts = /* @__PURE__ */ new Map([[item.path, editFrontmatter(item.path, { remove, assign })]]);
+  for (const [i, d] of shifts)
+    texts.set(i.path, editFrontmatter(i.path, { assign: { rank: i.rank + d } }));
+  refuseIfBreaking(rm, parsed(texts), `moving ${args.id}`);
+  for (const [path, text] of texts)
+    writeFileSync2(path, text);
+  writeGenerated(rm);
+  out(staying ? `Moved ${item.path} to rank ${rank2} in ${repr(bucket)}.` : `Moved ${item.path} to ${repr(bucket)} at rank ${rank2}.`);
+  const down = shifts.filter(([, d]) => d > 0).map(([i]) => i.id);
+  if (down.length)
+    out(`Shifted ${down.join(", ")} down a rank, below it.`);
+  const up = shifts.filter(([, d]) => d < 0).map(([i]) => i.id);
+  if (up.length)
+    out(`Shifted ${up.join(", ")} up a rank, above it.`);
+  if (remove.size)
+    out("It was blocked on a decision; record in its prose what was decided.");
+  return 0;
+}
+function cmdClose(rm, args) {
+  const item = openItem(rm, args.id);
+  const assign = { closed: today(args), outcome: args.outcome };
+  if (args.shipped_as)
+    assign.shipped_as = args.shipped_as;
+  const target = join3(rm.archiveDir, name(item.path));
+  if (exists(target))
+    throw new UsageError(`${target} already exists; ids are never reused`);
+  const moves = /* @__PURE__ */ new Map([[item.path, target]]);
+  let text = editFrontmatter(item.path, { remove: QUEUE_FIELDS, assign });
+  text = retargetLinks(text, parent(item.path), parent(target), moves);
+  const closed = parse2(target, true, text);
+  refuseIfBreaking(rm, /* @__PURE__ */ new Map([
+    [item.path, null],
+    [target, closed]
+  ]), `closing ${args.id} as ${args.outcome}`);
+  const others = [...markdownFiles(rm.itemsDir).filter((p) => p !== item.path), rm.readme].filter(exists);
+  const original = new Map(others.map((p) => [p, readText(p)]));
+  const rewritten = new Map(others.map((p) => [p, retargetLinks(original.get(p), parent(p), parent(p), moves)]));
+  mkdirSync(rm.archiveDir, { recursive: true });
+  writeFileSync2(target, text);
+  unlinkSync(item.path);
+  for (const [path, updated] of rewritten) {
+    if (updated !== original.get(path))
+      writeFileSync2(path, updated);
+  }
+  writeGenerated(rm);
+  for (const path of rewritten.keys()) {
+    let before = original.get(path);
+    let after2 = readText(path);
+    if (path === rm.readme) {
+      before = splice(before, INDEX_BEGIN, INDEX_END, "", path);
+      after2 = splice(after2, INDEX_BEGIN, INDEX_END, "", path);
+    }
+    if (before !== after2)
+      out(`Updated links in ${path}.`);
+  }
+  out(`Closed ${args.id} as ${args.outcome}: ${target}.`);
+  if (args.outcome === "shipped" && !args.shipped_as) {
+    out("No --as given, so done.md doesn't say what it shipped as. The archive is append-only, so pass it next time.");
+  }
+  return 0;
+}
+function cmdDecide(rm, args) {
+  const [title, body] = [String(args.title).trim(), String(args.body).trim()];
+  if (!title || title.includes("\n"))
+    throw new UsageError("--title must be one non-empty line");
+  if (!body)
+    throw new UsageError("--body must say why: the reasoning is what the log is for");
+  const path = rm.decisions;
+  const text = exists(path) ? readText(path) : DECISIONS_INTRO;
+  mkdirSync(rm.dir, { recursive: true });
+  writeFileSync2(path, `${text.trimEnd()}
+
+## ${today(args)}: ${title}
+
+${body}
+`);
+  out(`Recorded a decision in ${path}.`);
+  return 0;
+}
+function cmdMergeDriver(_rm, args) {
+  const paths = [args.ours, args.base, args.theirs];
+  const texts = paths.map(readText);
+  const markers = [
+    [INDEX_BEGIN, INDEX_END],
+    [DONE_BEGIN, DONE_END]
+  ];
+  const spans = texts.map((text) => {
+    for (const [begin, end] of markers) {
+      const span = blockSpan(text, begin, end);
+      if (span)
+        return span;
+    }
+    return null;
+  });
+  let block = null;
+  if (spans.every((s) => s !== null)) {
+    const [first] = spans;
+    block = texts[0].slice(first?.[0], first?.[1]);
+    paths.forEach((path, i) => {
+      const [start, stop] = spans[i];
+      const text = texts[i];
+      writeFileSync2(path, text.slice(0, start) + MERGE_STANDIN + text.slice(stop));
+    });
+  }
+  const result = spawnSync("git", ["merge-file", ...paths], { encoding: "utf8" });
+  const status = result.status;
+  if (result.error || status === null || status < 0 || status >= 128) {
+    throw new UsageError(`git merge-file failed: ${String(result.stderr ?? result.error?.message ?? "").trim()}`);
+  }
+  if (block !== null) {
+    const ours = paths[0];
+    writeFileSync2(ours, readText(ours).replaceAll(MERGE_STANDIN, () => block));
+    err(`roadmap: kept this branch's generated block in ${args.path || args.ours}; run \`roadmap index\` once the merge is done`);
+  }
+  return status ? 1 : 0;
+}
+var init_commands = __esm({
+  "dist/commands.js"() {
+    "use strict";
+    init_edit();
+    init_git();
+    init_model();
+    init_pathlib();
+    init_py();
+    init_render();
+    init_rules();
+  }
+});
+
+// dist/legacy.js
+var INDEX_MASK, GUIDING_MASK, README_SECTIONS, DECISIONS_INTROS;
+var init_legacy = __esm({
+  "dist/legacy.js"() {
+    "use strict";
+    INDEX_MASK = "<!-- INDEX -->";
+    GUIDING_MASK = "<!-- GUIDING PRINCIPLE -->";
+    README_SECTIONS = {
+      "# Roadmap": [
+        `# Roadmap
+
+The Now/Next/Later queue of open work, kept KISS: Markdown files in three
+buckets, and nothing more. Each item is one file under
+[\`items/\`](items/). The index below is **generated** from those files by
+\`npx --no -- roadmap\`, so don't edit it by hand.
+
+Closed items, whether shipped or measured and declined, move to
+[\`archive/\`](archive/). [\`done.md\`](done.md) is their one-line-per-item index.
+**Search \`done.md\` before proposing work.** It answers "has this been tried?"
+
+<!-- GUIDING PRINCIPLE -->
+`
+      ],
+      "## The buckets": [
+        `## The buckets
+
+| Bucket | What it means | Enforced as |
+|---|---|---|
+| **Now** | The top priority, the way a planned sprint is. It is *not* "being worked on right now". | no \`blocked_on\` |
+| **Next** | Ready, and queued to follow once Now is done. | no \`blocked_on\` |
+| **Later** | Blocked on a *decision*, not on effort. Size or lack of scoping doesn't put an item here. Being **undecided** does. | \`blocked_on\` required |
+
+\`rank\` orders items within a bucket, most valuable first, and is unique within
+its bucket. When an item depends on another, the one it depends on goes first:
+either in an earlier bucket or higher in the same one. People decide the
+bucket. An agent may suggest one, but it asks before filing.
+
+The roadmap doesn't track who is working on what, because that would take a
+commit every time work starts or stops. An item stays where it is until the
+work is done. **Close it in the same branch as the code**, so it moves to
+\`done.md\` when that code merges.
+`
+      ],
+      "## Working on this": [
+        `## Working on this
+
+\`\`\`bash
+npx --no -- roadmap new <id> --title "..." --bucket now   # file an item
+npx --no -- roadmap move <id> --bucket now                # reprioritise (lands at the bottom of the bucket)
+npx --no -- roadmap close <id> --outcome shipped --as <change-or-pr>   # in the same branch as the code
+npx --no -- roadmap index                                 # regenerate this index and done.md
+npx --no -- roadmap check                                 # what CI runs
+\`\`\`
+
+\`check\` runs in CI, so a broken roadmap fails the build instead of rotting.
+It checks that:
+- every item's frontmatter is well-formed TOML carrying only known fields
+- each bucket's entry criterion actually holds
+- every \`refs\` entry and every relative link resolves in the tree
+- this index and \`done.md\` match what the generator renders
+`,
+        `## Working on this
+
+\`\`\`bash
+npx --no -- roadmap new <id> --title "..." --bucket now   # file an item
+npx --no -- roadmap move <id> --bucket now                # reprioritise (lands above its dependents, else at the bottom)
+npx --no -- roadmap close <id> --outcome shipped --as <change-or-pr>   # in the same branch as the code
+npx --no -- roadmap index                                 # regenerate this index and done.md
+npx --no -- roadmap check                                 # what CI runs
+\`\`\`
+
+\`check\` runs in CI, so a broken roadmap fails the build instead of rotting.
+It checks that:
+- every item's frontmatter is well-formed TOML carrying only known fields
+- each bucket's entry criterion actually holds
+- every dependency exists, wasn't declined, and comes first
+- every \`refs\` entry and every relative link resolves in the tree
+- this index and \`done.md\` match what the generator renders
+`
+      ],
+      "### Closing is not scaffolding": [
+        `### Closing is not scaffolding
+
+Only close an item once the work is **implemented or declined**. Turning an item
+into a design doc or a change proposal does not take it out of the queue. What
+scaffolding earns is an edit to the item itself, in place:
+- **Split it** if it turned out to be two pieces of work.
+- **Restate the \`gate\`** as whatever the work still has to clear.
+- **Record what the analysis corrected**, especially where the item's own
+  earlier reasoning turned out to be wrong.
+- Leave \`bucket\` alone. Scaffolding changes what is known, not the priority.
+`
+      ],
+      "### The archive is append-only": [
+        `### The archive is append-only
+
+Once closed, an entry is never edited again. The one exception is a dated
+annotation, added as new lines, marking a claim that later events falsified.
+\`check --base origin/main\` enforces this in pull requests.
+`
+      ],
+      "### Frontmatter": [
+        `### Frontmatter
+
+\`\`\`toml
++++
+id = "matches-the-filename"
+title = "One line, rendered into the index"
+bucket = "now"          # now | next | later
+rank = 1                # unique within the bucket, most valuable first
+filed = 2026-09-06      # a bare TOML date, not a string
+updated = 2026-09-06    # optional; when the item was last re-argued
+gate = "..."            # optional; the bar the work has to clear
+blocked_on = "..."      # required for \`later\`, forbidden elsewhere
+
+[refs]                  # optional; each entry is checked to exist
+files = ["src/app.py"]  # other kinds are declared in roadmap.toml
++++
+\`\`\`
+
+\`close\` removes \`bucket\`, \`rank\` and \`blocked_on\`, and adds
+\`closed = <date>\`, \`outcome = "shipped" | "declined"\`, and optionally
+\`shipped_as = "..."\`.
+`,
+        `### Frontmatter
+
+\`\`\`toml
++++
+id = "matches-the-filename"
+title = "One line, rendered into the index"
+bucket = "now"          # now | next | later
+rank = 1                # unique within the bucket, most valuable first
+filed = 2026-09-06      # a bare TOML date, not a string
+updated = 2026-09-06    # optional; when the item was last re-argued
+gate = "..."            # optional; the bar the work has to clear
+blocked_on = "..."      # required for \`later\` (unless a dependency is), forbidden elsewhere
+depends_on = ["other"]  # optional; ids that must come first (keep it above [refs])
+
+[refs]                  # optional; each entry is checked to exist
+files = ["src/app.py"]  # other kinds are declared in roadmap.toml
++++
+\`\`\`
+
+\`close\` removes \`bucket\`, \`rank\` and \`blocked_on\`, and adds
+\`closed = <date>\`, \`outcome = "shipped" | "declined"\`, and optionally
+\`shipped_as = "..."\`.
+`
+      ]
+    };
+    DECISIONS_INTROS = [
+      // 1.4.0 to 1.5.0
+      `# Decisions
+
+Decisions that belong to no single item: conventions, architecture choices,
+things this project doesn't do. A decision about one item goes in that item's
+prose instead. **Search this file and \`done.md\` before proposing work.**
+
+Record a decision with \`roadmap.py decide\`. Entries are appended oldest first,
+and the file is **append-only**: \`check --base\` fails on a changed or removed
+line. To reverse a decision, record a new one that says so.
+`,
+      // 2.0.0 to 2.0.1
+      `# Decisions
+
+Decisions that belong to no single item: conventions, architecture choices,
+things this project doesn't do. A decision about one item goes in that item's
+prose instead. **Search this file and \`done.md\` before proposing work.**
+
+Record a decision with \`npx --no -- roadmap decide\`. Entries are appended
+oldest first, and the file is **append-only**: \`check --base\` fails on a
+changed or removed line. To reverse a decision, record a new one that says so.
+`
+    ];
+  }
+});
+
+// dist/migrate.js
+import { join as join4, relative, sep } from "node:path";
+function lines(text, pattern, replace) {
+  return text.split("\n").map((line) => {
+    const match = pattern.exec(line);
+    return match ? replace(match) : line;
+  }).join("\n");
+}
+function sections(text) {
+  const out2 = [];
+  for (const line of text.split("\n")) {
+    if (/^#{1,3} /.test(line) || !out2.length)
+      out2.push({ head: /^#{1,3} /.test(line) ? line : null, lines: [] });
+    out2.at(-1).lines.push(line);
+  }
+  return out2.map(({ head, lines: lines2 }) => ({ head, body: lines2.join("\n") }));
+}
+function masked(body) {
+  const parts = /* @__PURE__ */ new Map();
+  let text = body;
+  const span = blockSpan(text, INDEX_BEGIN, INDEX_END);
+  if (span) {
+    parts.set(INDEX_MASK, text.slice(...span));
+    text = text.slice(0, span[0]) + INDEX_MASK + text.slice(span[1]);
+  }
+  const guiding = GUIDING.exec(text);
+  if (guiding) {
+    parts.set(GUIDING_MASK, guiding[0]);
+    text = text.slice(0, guiding.index) + GUIDING_MASK + text.slice(guiding.index + guiding[0].length);
+  }
+  return { text, parts };
+}
+function commandFor(rm) {
+  return rm.pin ? GLOBAL_COMMAND : COMMAND;
+}
+function currentSections(command) {
+  const template = templateText(readText(join4(PACKAGE_ROOT, "assets", "template", "README.md")), command);
+  return new Map(sections(template).filter((s) => s.head !== null).map((s) => [s.head, masked(s.body).text]));
+}
+function templateSections(text, command) {
+  const current = currentSections(command);
+  return sections(text).map(({ head, body }) => {
+    const now = head === null ? void 0 : current.get(head);
+    const old = head === null ? void 0 : README_SECTIONS[head];
+    if (now === void 0 || old === void 0)
+      return body;
+    const { text: was, parts } = masked(body);
+    if (!old.includes(was))
+      return body;
+    const masks = [INDEX_MASK, GUIDING_MASK];
+    if (masks.some((m) => was.includes(m) !== now.includes(m)))
+      return body;
+    return masks.reduce((t, m) => parts.has(m) ? t.replace(m, parts.get(m)) : t, now);
+  }).join("\n");
+}
+function decisionsIntro(text) {
+  const at = entriesStart(text);
+  const intro = text.slice(0, at);
+  if (!DECISIONS_INTROS.some((old) => old.trimEnd() === intro.trimEnd()))
+    return text;
+  const gap = intro.slice(intro.trimEnd().length);
+  return DECISIONS_INTRO.trimEnd() + gap + text.slice(at);
+}
+function planMigrations(rm, migrations = MIGRATIONS) {
+  const planned = /* @__PURE__ */ new Map();
+  for (const migration of migrations) {
+    for (const [name2, rewrite] of Object.entries(migration.files)) {
+      const path = join4(rm.dir, name2);
+      guardPath(rm, path, migration);
+      const entry = planned.get(path);
+      if (entry === void 0 && !isFile(path))
+        continue;
+      const before = entry ? entry.text : readText(path);
+      const after2 = rewrite(before, rm);
+      if (after2 === before)
+        continue;
+      guardBlocks(path, before, after2, migration);
+      if (entry) {
+        entry.text = after2;
+        entry.migrations.push(migration);
+      } else {
+        planned.set(path, { path, original: before, text: after2, migrations: [migration] });
+      }
+    }
+  }
+  return [...planned.values()].filter((p) => p.text !== p.original).map(({ path, text, migrations: migrations2 }) => ({ path, text, migrations: migrations2 }));
+}
+function guardPath(rm, path, migration) {
+  const rel = relative(rm.dir, path);
+  const outside = rel.startsWith("..") || rel === "";
+  if (outside || rel === "archive" || rel.startsWith(`archive${sep}`)) {
+    throw new Error(`migration ${migration.id} targets ${path}, which migrations never touch`);
+  }
+}
+function guardBlocks(path, before, after2, migration) {
+  if (path.endsWith(`${sep}decisions.md`) || path === "decisions.md") {
+    if (before.slice(entriesStart(before)) !== after2.slice(entriesStart(after2))) {
+      throw new Error(`migration ${migration.id} changes an entry in ${path}, which migrations never touch`);
+    }
+    return;
+  }
+  for (const [begin, end] of [
+    [INDEX_BEGIN, INDEX_END],
+    [DONE_BEGIN, DONE_END]
+  ]) {
+    const was = blockSpan(before, begin, end);
+    const is = blockSpan(after2, begin, end);
+    const block = (text, span) => span ? text.slice(...span) : null;
+    if (block(before, was) !== block(after2, is)) {
+      throw new Error(`migration ${migration.id} changes the generated block in ${path}`);
+    }
+  }
+}
+var NPX, MIGRATIONS, GUIDING;
+var init_migrate = __esm({
+  "dist/migrate.js"() {
+    "use strict";
+    init_legacy();
+    init_model();
+    init_package();
+    init_pathlib();
+    init_py();
+    init_render();
+    NPX = "npx --no -- roadmap";
+    MIGRATIONS = [
+      {
+        id: "cli-command",
+        since: "2.0.0",
+        summary: `the CLI runs as \`${NPX}\`, not \`python \u2026/roadmap.py\``,
+        files: {
+          "README.md": (text) => lines(lines(text, /^python (\S*roadmap\.py)( .*)?$/, (m) => `${NPX}${m[2] ?? ""}`), /^`\S*roadmap\.py`, so don't edit it by hand\.$/, () => `\`${NPX}\`, so don't edit it by hand.`),
+          "roadmap.toml": (text) => lines(text, /^# Roadmap configuration, read by roadmap\.py\.$/, () => "# Roadmap configuration, read by the roadmap CLI.")
+        }
+      },
+      {
+        id: "template-sections",
+        since: "2.1.0",
+        summary: "sections an older template wrote are replaced with today's",
+        files: { "README.md": (text, rm) => templateSections(text, commandFor(rm)) }
+      },
+      {
+        id: "decisions-intro",
+        since: "2.1.0",
+        summary: "the intro above the first decision is replaced with today's",
+        files: { "decisions.md": (text) => decisionsIntro(text) }
+      },
+      {
+        id: "milestone-reached",
+        since: "2.2.0",
+        summary: "roadmap.toml's milestone comment mentions `reached`",
+        files: {
+          "roadmap.toml": (text) => text.includes("`reached = <date>`") ? text : lines(text, /^# `milestone = "beta"`, or waits on one with `depends_on = \["beta"\]`\.$/, (m) => `${m[0]}
+# Once one is met, add \`reached = <date>\`: it then counts as done, like a
+# shipped item, and stays in depends_on as history.`)
+        }
+      }
+    ];
+    GUIDING = /^\*\*Guiding principle:\*\*[\s\S]*?(?=\n\n|\n?(?![\s\S]))/m;
+  }
+});
+
+// dist/install.js
+import { spawnSync as spawnSync2 } from "node:child_process";
+import { cpSync, lstatSync as lstatSync2, mkdirSync as mkdirSync2, readdirSync as readdirSync3, rmSync, writeFileSync as writeFileSync3 } from "node:fs";
+import { dirname as dirname3, join as joinPath, relative as relative2 } from "node:path";
+function stampLines(lines2) {
+  if (lines2[0] !== "---")
+    return null;
+  const end = lines2.indexOf("---", 1);
+  if (end < 0)
+    return null;
+  const metadata = lines2.indexOf("metadata:", 1);
+  if (metadata < 0 || metadata > end)
+    return null;
+  for (let i = metadata + 1; i < end; i++) {
+    const line = lines2[i];
+    if (!(line.startsWith(" ") || line.startsWith("	")))
+      break;
+    if (line.trimStart().startsWith("version:"))
+      return { metadata, version: i };
+  }
+  return { metadata, version: null };
+}
+function versionValue(line) {
+  const value = line.trimStart().slice("version:".length).trim();
+  return value.length >= 2 && value.startsWith('"') && value.endsWith('"') ? value.slice(1, -1) : value;
+}
+function stamped(skill, version = VERSION) {
+  const lines2 = skill.split("\n");
+  const at = stampLines(lines2);
+  if (at === null) {
+    throw new UsageError("SKILL.md has no metadata: block in its frontmatter to stamp the version into");
+  }
+  const stamp = `  version: "${version}"`;
+  if (at.version === null)
+    lines2.splice(at.metadata + 1, 0, stamp);
+  else
+    lines2[at.version] = stamp;
+  return lines2.join("\n");
+}
+function stampedVersion(skillDir) {
+  const path = joinPath(skillDir, "SKILL.md");
+  if (!isFile(path))
+    return null;
+  const lines2 = readText(path).split("\n");
+  const at = stampLines(lines2);
+  return at?.version == null ? null : versionValue(lines2[at.version]);
+}
+function versionKey(version) {
+  return (version.match(/\d+/g) ?? []).map(Number);
+}
+function newer(a, b) {
+  const [x, y] = [versionKey(a), versionKey(b)];
+  for (let i = 0; i < Math.max(x.length, y.length); i++) {
+    if ((x[i] ?? 0) !== (y[i] ?? 0))
+      return (x[i] ?? 0) > (y[i] ?? 0);
+  }
+  return false;
+}
+function parseTools(text) {
+  const names = text.split(",").map((t) => t.trim()).filter(Boolean);
+  const unknown = names.filter((t) => !(t in TOOLS));
+  if (unknown.length || !names.length) {
+    throw new UsageError(`unknown tool(s) ${unknown.join(", ") || repr(text)}; choose from ${Object.keys(TOOLS).join(", ")}`);
+  }
+  return [...new Set(names)];
+}
+function installSkill(skillDir) {
+  rmSync(skillDir, { recursive: true, force: true });
+  mkdirSync2(skillDir, { recursive: true });
+  for (const entry of PAYLOAD) {
+    const src = joinPath(PACKAGE_ROOT, entry);
+    const dest = joinPath(skillDir, entry);
+    if (entry === "SKILL.md")
+      writeFileSync3(dest, stamped(readText(src)));
+    else
+      cpSync(src, dest, { recursive: true });
+  }
+}
+function linked(skillDir) {
+  for (const path of [skillDir, joinPath(skillDir, "SKILL.md")]) {
+    try {
+      if (lstatSync2(path).isSymbolicLink())
+        return true;
+    } catch {
+    }
+  }
+  return false;
+}
+function templateFiles(dir) {
+  return readdirSync3(dir, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => relative2(dir, joinPath(e.parentPath, e.name))).sort();
+}
+function cmdInit(rm, args) {
+  const template = joinPath(PACKAGE_ROOT, "assets", "template");
+  if (!isDir(template))
+    throw new UsageError(`the package is missing its template at ${template}`);
+  const tools = parseTools(args.tools);
+  const sources = templateFiles(template);
+  const targets = sources.map((src) => [joinPath(template, src), joinPath(rm.dir, src)]);
+  const skillDirs = tools.map((t) => TOOLS[t]);
+  const clashes = [...targets.map(([, dest]) => dest).filter(exists), ...skillDirs.filter(exists)];
+  if (clashes.length) {
+    throw new UsageError(`refusing to overwrite ${clashes.join(", ")}${skillDirs.some(exists) ? "; run `update` to refresh an installed skill" : ""}`);
+  }
+  const lockfile = pinsPackage();
+  const command = lockfile ? COMMAND : GLOBAL_COMMAND;
+  for (const [src, dest] of targets) {
+    mkdirSync2(dirname3(dest), { recursive: true });
+    if (!(src.endsWith(".md") || src.endsWith(".toml"))) {
+      cpSync(src, dest);
+      continue;
+    }
+    const text = templateText(readText(src), command);
+    writeFileSync3(dest, dest === rm.config && !lockfile ? withPin(text, VERSION) : text);
+  }
+  for (const dir of skillDirs)
+    installSkill(dir);
+  writeGenerated(rm);
+  out(`Created ${rm.dir}/ and ${skillDirs.join(", ")} (roadmap ${VERSION}).`);
+  if (!lockfile)
+    out(`Pinned roadmap ${VERSION} in ${rm.config}; \`roadmap update\` moves the pin.`);
+  for (const hint of initHints(skillDirs))
+    out(hint);
+  return 0;
+}
+function withPin(text, pin) {
+  const line = `version = "${pin}"`;
+  return PIN_LINE.test(text) ? text.replace(PIN_LINE, line) : `${line}
+${text}`;
+}
+function initHints(skillDirs) {
+  const unignored = skillDirs.filter((dir) => !gitIgnored(dir));
+  return unignored.length ? [`Add ${unignored.join(" and ")} to .gitignore.`] : [];
+}
+function strayCallers(roadmapDir) {
+  const result = spawnSync2("git", ["grep", "-nI", "-E", "roadmap\\.py", "--", ...CALLER_PATHSPECS, `:(exclude)${roadmapDir}`], { encoding: "utf8" });
+  if (result.status !== 0 || typeof result.stdout !== "string")
+    return [];
+  return result.stdout.split("\n").filter(Boolean);
+}
+function gitIgnored(path) {
+  return spawnSync2("git", ["check-ignore", "-q", path], { stdio: "ignore" }).status === 0;
+}
+function submodule(dir) {
+  if (exists(joinPath(dir, ".git")))
+    return true;
+  if (!isFile(".gitmodules"))
+    return false;
+  return readText(".gitmodules").split("\n").some((line) => /^\s*path\s*=\s*(.+?)\s*$/.exec(line)?.[1] === dir);
+}
+function legacyInstalls() {
+  return { submodules: Object.values(TOOLS).filter(submodule), vendored: isFile(VENDORED) };
+}
+function migrationSteps(submodules, vendored) {
+  const steps = [];
+  for (const dir of submodules) {
+    steps.push(`git submodule deinit -f ${dir}`, `git rm -f ${dir}`, `rm -rf .git/modules/${dir}`);
+  }
+  if (vendored)
+    steps.push(`git rm ${VENDORED}`);
+  if (submodules.length)
+    steps.push(`printf '.claude/skills/\\n.agents/skills/\\n' >> .gitignore`);
+  if (isFile(".gitattributes") && readText(".gitattributes").includes("merge=roadmap")) {
+    steps.push(`git config merge.roadmap.driver "${COMMAND} merge-driver %O %A %B %P"`);
+  }
+  const tools = Object.entries(TOOLS).filter(([, dir]) => submodules.includes(dir)).map(([tool]) => tool);
+  if (tools.length)
+    steps.push(`${COMMAND} update --tools ${tools.join(",")}`);
+  const workflows = isDir(".github/workflows") ? readdirSync3(".github/workflows").map((name2) => joinPath(".github/workflows", name2)).filter((path) => isFile(path) && readText(path).includes("simple-agentic-roadmap-skill@v1")) : [];
+  const lines2 = [
+    "This repo still has a 1.x install, which update leaves alone. To move it to the npm package, run:",
+    ...steps.map((step) => `  ${step}`)
+  ];
+  for (const path of workflows) {
+    lines2.push(`In ${path}, use carby/simple-agentic-roadmap-skill@v2 and drop its \`script:\` input.`);
+  }
+  lines2.push("Then commit. The CHANGELOG's 2.0.0 entry has the details.");
+  return lines2;
+}
+function cmdUpdate(rm, args) {
+  const legacy = legacyInstalls();
+  const requested = args.tools === null ? [] : parseTools(args.tools).map((t) => TOOLS[t]);
+  const clashing = requested.filter((dir) => legacy.submodules.includes(dir));
+  if (clashing.length) {
+    throw new UsageError(`${clashing.join(", ")} is a git submodule; remove it first (run \`update\` to see how)`);
+  }
+  const installed = Object.values(TOOLS).filter((dir) => requested.includes(dir) || !legacy.submodules.includes(dir) && isFile(joinPath(dir, "SKILL.md")));
+  const migrating = legacy.submodules.length > 0 || legacy.vendored;
+  if (migrating)
+    for (const line of migrationSteps(legacy.submodules, legacy.vendored))
+      out(line);
+  const callers = strayCallers(rm.dir);
+  if (callers.length) {
+    out(`These lines still call roadmap.py, which 2.x replaces with \`${COMMAND}\`:`);
+    for (const line of callers)
+      out(`  ${line}`);
+  }
+  if (rm.pin && newer(rm.pin, VERSION) && !args.force) {
+    throw new UsageError(`${rm.config} pins roadmap ${rm.pin}, newer than this ${VERSION}; pass --force to move it back`);
+  }
+  if (!installed.length) {
+    if (migrating)
+      return 0;
+    throw new UsageError(`no installed skill in ${Object.values(TOOLS).join(" or ")}; run \`update --tools ${Object.keys(TOOLS).join(",")}\`, or \`init --tools \u2026\` to set up a roadmap too`);
+  }
+  const dry = Boolean(args.dry_run);
+  for (const dir of installed) {
+    if (linked(dir)) {
+      out(`Skipped ${dir}: it is symlinked, so it already follows its target.`);
+      continue;
+    }
+    const old = stampedVersion(dir);
+    if (old !== null && newer(old, VERSION) && !args.force) {
+      throw new UsageError(`${dir} is roadmap ${old}, newer than this ${VERSION}; pass --force to downgrade`);
+    }
+    const fresh = !isFile(joinPath(dir, "SKILL.md"));
+    if (!dry)
+      installSkill(dir);
+    const [would, did, detail] = fresh ? ["install", "Installed", `roadmap ${VERSION}`] : old === VERSION ? ["refresh", "Refreshed", `roadmap ${VERSION}`] : ["update", "Updated", `roadmap ${old ?? "unknown"} \u2192 ${VERSION}`];
+    out(`${dry ? `Would ${would}` : did} ${dir}: ${detail}.`);
+  }
+  if (!isDir(rm.dir))
+    return 0;
+  const migrated = /* @__PURE__ */ new Map();
+  for (const { path, text, migrations } of planMigrations(rm)) {
+    if (!dry)
+      writeFileSync3(path, text);
+    migrated.set(path, text);
+    for (const m of migrations)
+      out(`${dry ? "Would migrate" : "Migrated"} ${path}: ${m.summary} (${m.since}).`);
+  }
+  if (rm.pin && rm.pin !== VERSION) {
+    if (!dry)
+      writeFileSync3(rm.config, withPin(readText(rm.config), VERSION));
+    out(`${dry ? "Would move" : "Moved"} the pin in ${rm.config}: roadmap ${rm.pin} \u2192 ${VERSION}.`);
+  }
+  const [items, archived, problems] = load(rm);
+  if (!problems.length && !validate(rm, items, archived).length) {
+    try {
+      const changes = generatedChanges(rm, migrated);
+      if (!dry)
+        for (const [path, text] of changes)
+          writeFileSync3(path, text);
+      if (changes.length)
+        out(`${dry ? "Would regenerate" : "Regenerated"} ${changes.map(([p]) => p).join(", ")}.`);
+    } catch (exc) {
+      if (!(exc instanceof UsageError) && !(exc instanceof Error && "code" in exc))
+        throw exc;
+    }
+  }
+  if (dry) {
+    out("Dry run: nothing was written, so `check` didn't run.");
+    return 0;
+  }
+  const code = cmdCheck(rm, { base: null });
+  if (code)
+    err("Some of these may come from rule changes; the release notes say what changed.");
+  return code;
+}
+var TOOLS, PAYLOAD, PIN_LINE, CALLER_PATHSPECS, VENDORED;
+var init_install = __esm({
+  "dist/install.js"() {
+    "use strict";
+    init_commands();
+    init_migrate();
+    init_model();
+    init_package();
+    init_pathlib();
+    init_py();
+    init_render();
+    init_rules();
+    TOOLS = {
+      claude: ".claude/skills/roadmap",
+      agents: ".agents/skills/roadmap"
+    };
+    PAYLOAD = ["SKILL.md", "references", "assets"];
+    PIN_LINE = /^#? ?version = "[^"]*"$/m;
+    CALLER_PATHSPECS = [
+      "*.yml",
+      "*.yaml",
+      "*.toml",
+      "*.json",
+      "*.cfg",
+      "*.ini",
+      "*.sh",
+      "*Makefile",
+      "*justfile",
+      "*Justfile"
+    ];
+    VENDORED = "tools/roadmap.py";
+  }
+});
+
+// dist/cli.js
+var cli_exports = {};
+__export(cli_exports, {
+  COMMANDS: () => COMMANDS,
+  main: () => main,
+  parseArgs: () => parseArgs,
+  pinWarning: () => pinWarning
+});
+function rank(text) {
+  if (!/^[0-9]+$/.test(text) || Number(text) < 1)
+    throw new ArgumentError(`${repr(text)} is not a positive integer`);
+  return Number(text);
+}
+function date(text) {
+  const day = Day.fromIso(text);
+  if (day === null)
+    throw new ArgumentError(`${repr(text)} is not a YYYY-MM-DD date`);
+  return day;
+}
+function metavar(option) {
+  if (option.choices)
+    return `{${option.choices.join(",")}}`;
+  return option.metavar ?? option.dest.toUpperCase();
+}
+function usage(command) {
+  if (command === void 0)
+    return `usage: ${PROG} [-h] [--version] command ...`;
+  const spec = COMMANDS[command];
+  const parts = ["[-h]"];
+  for (const option of spec.options) {
+    const shown = option.kind === "flag" ? option.flag : `${option.flag} ${metavar(option)}`;
+    parts.push(option.required ? shown : `[${shown}]`);
+  }
+  for (const positional of spec.positionals ?? [])
+    parts.push(positional.optional ? `[${positional.dest}]` : positional.dest);
+  return `usage: ${PROG} ${command} ${parts.join(" ")}`;
+}
+function fail(message, command) {
+  err(usage(command));
+  err(`${command === void 0 ? PROG : `${PROG} ${command}`}: error: ${message}`);
+  throw new Exit(2);
+}
+function help(command) {
+  const lines2 = [usage(command), ""];
+  if (command === void 0) {
+    lines2.push(DESCRIPTION, "", "positional arguments:", "  command");
+    for (const [name2, spec] of Object.entries(COMMANDS))
+      lines2.push(`    ${name2.padEnd(14)}${spec.help}`);
+    lines2.push("", "options:", "  -h, --help    show this help message and exit", "  --version     show program's version number and exit");
+  } else {
+    const spec = COMMANDS[command];
+    if (spec.positionals?.length) {
+      lines2.push("positional arguments:");
+      for (const p of spec.positionals)
+        lines2.push(`  ${p.dest.padEnd(22)}${p.help ?? ""}`);
+      lines2.push("");
+    }
+    lines2.push("options:", `  ${"-h, --help".padEnd(22)}show this help message and exit`);
+    for (const o of spec.options) {
+      const shown = o.kind === "flag" ? o.flag : `${o.flag} ${metavar(o)}`;
+      lines2.push(`  ${shown.padEnd(22)}${o.help ?? ""}`);
+    }
+  }
+  out(lines2.join("\n"));
+  throw new Exit(0);
+}
+function looksLikeOption(arg) {
+  return arg.startsWith("-") && arg !== "-" && !/^-\d+$|^-\d*\.\d+$/.test(arg) && !arg.includes(" ");
+}
+function findOption(spec, flag, command) {
+  if (flag === "-h" || flag === "--help")
+    return "help";
+  const exact = spec.options.find((o) => o.flag === flag);
+  if (exact)
+    return exact;
+  const prefixed = [...spec.options.map((o) => o.flag), "--help"].filter((f) => flag.startsWith("--") && f.startsWith(flag));
+  if (prefixed.length === 1) {
+    return prefixed[0] === "--help" ? "help" : spec.options.find((o) => o.flag === prefixed[0]);
+  }
+  if (prefixed.length > 1)
+    fail(`ambiguous option: ${flag} could match ${prefixed.join(", ")}`, command);
+  fail(`unrecognized arguments: ${flag}`);
+}
+function convert(option, text, command) {
+  if (option.choices && !option.choices.includes(text)) {
+    fail(`argument ${option.flag}: invalid choice: ${repr(text)} (choose from ${option.choices.map(repr).join(", ")})`, command);
+  }
+  if (!option.type)
+    return text;
+  try {
+    return option.type(text);
+  } catch (exc) {
+    if (exc instanceof ArgumentError)
+      fail(`argument ${option.flag}: ${exc.message}`, command);
+    throw exc;
+  }
+}
+function parseArgs(argv) {
+  const index = 0;
+  while (index < argv.length && looksLikeOption(argv[index])) {
+    const arg = argv[index];
+    const flag = arg === "-h" ? "--help" : ["--help", "--version"].find((f) => arg.length > 2 && f.startsWith(arg));
+    if (flag === "--help")
+      help();
+    if (flag === "--version") {
+      out(`${PROG} ${VERSION}`);
+      throw new Exit(0);
+    }
+    fail(`unrecognized arguments: ${arg}`);
+  }
+  const command = argv[index];
+  if (command === void 0)
+    fail("the following arguments are required: command");
+  const spec = COMMANDS[command];
+  if (spec === void 0) {
+    fail(`argument command: invalid choice: ${repr(command)} (choose from ${Object.keys(COMMANDS).join(", ")})`);
+  }
+  const args = { command };
+  for (const option of spec.options) {
+    args[option.dest] = option.kind === "flag" ? false : option.kind === "append" ? [] : option.default ?? null;
+  }
+  for (const positional of spec.positionals ?? [])
+    args[positional.dest] = null;
+  const seen = [];
+  const positionals = [];
+  const rest = argv.slice(index + 1);
+  let onlyPositionals = false;
+  for (let i = 0; i < rest.length; i++) {
+    const arg = rest[i];
+    if (onlyPositionals || !looksLikeOption(arg)) {
+      positionals.push(arg);
+      continue;
+    }
+    if (arg === "--") {
+      onlyPositionals = true;
+      continue;
+    }
+    const [flag, inline] = arg.includes("=") ? [arg.slice(0, arg.indexOf("=")), arg.slice(arg.indexOf("=") + 1)] : [arg];
+    const option = findOption(spec, flag, command);
+    if (option === "help")
+      help(command);
+    const other = spec.exclusive?.find((f) => f !== option.flag);
+    if (spec.exclusive?.includes(option.flag) && seen.some((o) => o.flag === other)) {
+      fail(`argument ${option.flag}: not allowed with argument ${other}`, command);
+    }
+    seen.push(option);
+    if (option.kind === "flag") {
+      if (inline !== void 0)
+        fail(`argument ${option.flag}: ignored explicit argument ${repr(inline)}`, command);
+      args[option.dest] = true;
+      continue;
+    }
+    let value = inline;
+    if (value === void 0) {
+      const next = rest[i + 1];
+      if (next === void 0 || looksLikeOption(next))
+        fail(`argument ${option.flag}: expected one argument`, command);
+      value = next;
+      i++;
+    }
+    const converted = convert(option, value, command);
+    if (option.kind === "append")
+      args[option.dest].push(converted);
+    else
+      args[option.dest] = converted;
+  }
+  const wanted = spec.positionals ?? [];
+  const missing = [
+    ...wanted.filter((p, i) => !p.optional && i >= positionals.length).map((p) => p.dest),
+    ...spec.options.filter((o) => o.required && !seen.includes(o)).map((o) => o.flag)
+  ];
+  if (missing.length)
+    fail(`the following arguments are required: ${missing.join(", ")}`, command);
+  wanted.forEach((p, i) => {
+    if (i < positionals.length)
+      args[p.dest] = positionals[i];
+  });
+  if (positionals.length > wanted.length)
+    fail(`unrecognized arguments: ${positionals.slice(wanted.length).join(" ")}`);
+  return args;
+}
+function pinWarning(pin) {
+  return `warning: roadmap.toml pins roadmap ${pin}, but this is ${VERSION}; install it with \`npm install -g ${PACKAGE_NAME}@${pin}\`, or run \`roadmap update\` to move the pin`;
+}
+function main(argv) {
+  let args;
+  try {
+    args = parseArgs(argv);
+  } catch (exc) {
+    if (exc instanceof Exit)
+      return exc.code;
+    throw exc;
+  }
+  const spec = COMMANDS[args.command];
+  try {
+    const rm = "dir" in args ? openRoadmap(args.dir) : null;
+    if (rm?.pin && rm.pin !== VERSION && args.command !== "update")
+      err(pinWarning(rm.pin));
+    return spec.run(rm, args);
+  } catch (exc) {
+    if (exc instanceof UsageError) {
+      err(`error: ${exc.message}`);
+      return 2;
+    }
+    throw exc;
+  }
+}
+var PROG, DESCRIPTION, ArgumentError, DIR, DATE, BLOCKED_ON, COMMANDS, Exit;
+var init_cli = __esm({
+  "dist/cli.js"() {
+    "use strict";
+    init_commands();
+    init_install();
+    init_model();
+    init_package();
+    init_py();
+    PROG = "roadmap";
+    DESCRIPTION = "A Now/Next/Later roadmap kept as one Markdown file per item, checked in CI.";
+    ArgumentError = class extends Error {
+    };
+    DIR = {
+      flag: "--dir",
+      dest: "dir",
+      default: "roadmap",
+      help: "the roadmap directory (default: roadmap)"
+    };
+    DATE = { flag: "--date", dest: "date", type: date, help: "use this date instead of today (YYYY-MM-DD)" };
+    BLOCKED_ON = {
+      flag: "--blocked-on",
+      dest: "blocked_on",
+      help: "the undecided question (required for 'later', unless it depends on a 'later' item)"
+    };
+    COMMANDS = {
+      init: {
+        help: "set up a roadmap, and install the skill into each tool's skills directory",
+        run: (rm, args) => cmdInit(rm, args),
+        options: [
+          DIR,
+          {
+            flag: "--tools",
+            dest: "tools",
+            default: "claude",
+            metavar: "TOOL,...",
+            help: `comma-separated, from ${Object.keys(TOOLS).join(", ")} (default: claude)`
+          }
+        ]
+      },
+      update: {
+        help: "refresh every installed copy of the skill from this package, migrate the roadmap's files, then regenerate and check",
+        run: (rm, args) => cmdUpdate(rm, args),
+        options: [
+          DIR,
+          {
+            flag: "--tools",
+            dest: "tools",
+            metavar: "TOOL,...",
+            help: `also install into these tools' directories, from ${Object.keys(TOOLS).join(", ")}`
+          },
+          { flag: "--force", dest: "force", kind: "flag", help: "overwrite a copy newer than this package" },
+          { flag: "--dry-run", dest: "dry_run", kind: "flag", help: "print what update would change, and write nothing" }
+        ]
+      },
+      check: {
+        help: "validate everything; exit 1 on any problem (for CI)",
+        run: (rm, args) => cmdCheck(rm, args),
+        options: [
+          DIR,
+          { flag: "--base", dest: "base", help: "git ref to hold archive/ append-only against, e.g. origin/main" }
+        ]
+      },
+      review: {
+        help: "list passed milestones and stale Now/Next items; uses today's date, so never for CI",
+        run: (rm, args) => cmdReview(rm, args),
+        options: [
+          DIR,
+          DATE,
+          {
+            flag: "--days",
+            dest: "days",
+            type: rank,
+            default: 60,
+            help: "how long untouched counts as stale (default: 60)"
+          }
+        ]
+      },
+      index: {
+        help: "validate, then regenerate README.md's index and done.md",
+        run: (rm, args) => cmdIndex(rm, args),
+        options: [
+          DIR,
+          {
+            flag: "--renumber",
+            dest: "renumber",
+            kind: "flag",
+            help: "first number each bucket 1, 2, 3... in its current order"
+          }
+        ]
+      },
+      "merge-driver": {
+        help: "git merge driver for README.md and done.md (see .gitattributes)",
+        run: cmdMergeDriver,
+        options: [],
+        positionals: [
+          { dest: "base", help: "%O" },
+          { dest: "ours", help: "%A; the result is written here" },
+          { dest: "theirs", help: "%B" },
+          { dest: "path", optional: true, help: "%P, the file's path in the repo" }
+        ]
+      },
+      new: {
+        help: "file a new item",
+        run: (rm, args) => cmdNew(rm, args),
+        positionals: [{ dest: "id", help: "kebab-case slug; becomes items/<id>.md" }],
+        options: [
+          DIR,
+          DATE,
+          { flag: "--title", dest: "title", required: true },
+          { flag: "--bucket", dest: "bucket", required: true, choices: BUCKETS },
+          BLOCKED_ON,
+          { flag: "--gate", dest: "gate", help: "the bar the work has to clear" },
+          {
+            flag: "--milestone",
+            dest: "milestone",
+            metavar: "ID",
+            help: "a milestone from roadmap.toml that the item is due for"
+          },
+          {
+            flag: "--depends-on",
+            dest: "depends_on",
+            kind: "append",
+            metavar: "ID",
+            help: "repeatable; an item or milestone that comes first"
+          },
+          { flag: "--supersedes", dest: "supersedes", metavar: "ID", help: "the declined item this one tries again" },
+          { flag: "--ref", dest: "ref", kind: "append", metavar: "KIND:VALUE", help: "repeatable, e.g. files:src/app.py" },
+          { flag: "--body", dest: "body", help: "the prose; a placeholder that fails `check` otherwise" }
+        ]
+      },
+      split: {
+        help: "add a sibling below an item that turned out to be two pieces of work",
+        run: (rm, args) => cmdSplit(rm, args),
+        positionals: [
+          { dest: "id", help: "the open item to split; it keeps one part" },
+          { dest: "new_id", help: "kebab-case slug for the other part; becomes items/<new_id>.md" }
+        ],
+        options: [
+          DIR,
+          DATE,
+          { flag: "--title", dest: "title", required: true },
+          { flag: "--body", dest: "body", help: "the new item's prose; a placeholder that fails `check` otherwise" }
+        ]
+      },
+      list: {
+        help: "print the open items in queue order (--json for scripts)",
+        run: (rm, args) => cmdList(rm, args),
+        options: [
+          DIR,
+          { flag: "--bucket", dest: "bucket", choices: BUCKETS },
+          { flag: "--json", dest: "json", kind: "flag", help: "the full frontmatter and path of each item, as JSON" }
+        ]
+      },
+      move: {
+        help: "move an item to another bucket or rank: by default above its dependents there, else at the bottom",
+        run: (rm, args) => cmdMove(rm, args),
+        positionals: [{ dest: "id" }],
+        options: [
+          DIR,
+          DATE,
+          {
+            flag: "--bucket",
+            dest: "bucket",
+            choices: BUCKETS,
+            help: "default: the --above item's bucket, else the item's own"
+          },
+          { flag: "--rank", dest: "rank", type: rank, help: "the rank to take, shifting the items in between" },
+          { flag: "--above", dest: "above", metavar: "ID", help: "land directly above this open item" },
+          BLOCKED_ON
+        ],
+        exclusive: ["--rank", "--above"]
+      },
+      decide: {
+        help: "append a decision that belongs to no single item to decisions.md",
+        run: (rm, args) => cmdDecide(rm, args),
+        options: [
+          DIR,
+          DATE,
+          { flag: "--title", dest: "title", required: true, help: "the decision, in one line" },
+          { flag: "--body", dest: "body", required: true, help: "why, and what it rules out" }
+        ]
+      },
+      close: {
+        help: "archive an item that shipped or was declined",
+        run: (rm, args) => cmdClose(rm, args),
+        positionals: [{ dest: "id" }],
+        options: [
+          DIR,
+          DATE,
+          { flag: "--outcome", dest: "outcome", required: true, choices: OUTCOMES },
+          { flag: "--as", dest: "shipped_as", help: "what it shipped as: a change, PR or release name" }
+        ]
+      }
+    };
+    Exit = class {
+      code;
+      constructor(code) {
+        this.code = code;
+      }
+    };
+  }
+});
+
+// bin/roadmap.js
+import { spawnSync as spawnSync3 } from "node:child_process";
+
+// dist/handoff.js
+init_package();
+import { existsSync as existsSync2, realpathSync } from "node:fs";
+import { dirname as dirname2, join as join2, resolve } from "node:path";
+var NO_HANDOFF = "ROADMAP_NO_HANDOFF";
+function localInstall(cwd = process.cwd(), self = PACKAGE_ROOT) {
+  let dir = resolve(cwd);
+  while (!existsSync2(join2(dir, "package.json"))) {
+    const up = dirname2(dir);
+    if (up === dir)
+      return null;
+    dir = up;
+  }
+  if (!pinsPackage(dir))
+    return null;
+  const root = join2(dir, "node_modules", PACKAGE_NAME);
+  const bin = join2(root, "bin", "roadmap.js");
+  if (!existsSync2(bin))
+    return null;
+  return realpathSync(root) === realpathSync(self) ? null : bin;
+}
+
+// bin/roadmap.js
+var local = process.env[NO_HANDOFF] ? null : localInstall();
+if (local) {
+  const run = spawnSync3(process.execPath, [local, ...process.argv.slice(2)], {
+    stdio: "inherit",
+    env: { ...process.env, [NO_HANDOFF]: "1" }
+  });
+  process.exitCode = run.status ?? 1;
+} else {
+  const { main: main2 } = await Promise.resolve().then(() => (init_cli(), cli_exports));
+  process.exitCode = main2(process.argv.slice(2));
+}
+/*! Bundled license information:
+
+smol-toml/dist/error.js:
+smol-toml/dist/primitive.js:
+smol-toml/dist/date.js:
+smol-toml/dist/extract.js:
+smol-toml/dist/util.js:
+smol-toml/dist/struct.js:
+smol-toml/dist/parse.js:
+smol-toml/dist/stringify.js:
+smol-toml/dist/index.js:
+  (*!
+   * Copyright (c) Squirrel Chat et al., All rights reserved.
+   * SPDX-License-Identifier: BSD-3-Clause
+   *
+   * Redistribution and use in source and binary forms, with or without
+   * modification, are permitted provided that the following conditions are met:
+   *
+   * 1. Redistributions of source code must retain the above copyright notice, this
+   *    list of conditions and the following disclaimer.
+   * 2. Redistributions in binary form must reproduce the above copyright notice,
+   *    this list of conditions and the following disclaimer in the
+   *    documentation and/or other materials provided with the distribution.
+   * 3. Neither the name of the copyright holder nor the names of its contributors
+   *    may be used to endorse or promote products derived from this software without
+   *    specific prior written permission.
+   *
+   * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND
+   * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+   * WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+   * DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+   * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+   * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+   * SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+   * CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+   * OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+   * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+   *)
+*/

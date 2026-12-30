@@ -63,7 +63,10 @@ locale.
 | `test/review.test.ts` | `review`: passed milestones and stale items |
 | `test/docs.test.ts` | SKILL.md, README.md, the `docs/` vault and this file: they name real commands and Action inputs, document every rule tag, and every relative link resolves |
 | `test/py.test.ts` | the Python-compatible helpers the output depends on, with expected values printed by CPython |
-| `test/action-spec.test.ts` | which package the GitHub Action runs: its input, the lockfile pin, the `package.json` range, its own version |
+| `test/action-spec.test.ts` | what the GitHub Action runs: each form of its `package` input, the lockfile pin, the `package.json` range, its own version |
+| `test/action-fetch.test.ts` | the Action's download, against a local registry: checksum, signature, mirrors and their tokens, tarballs that must be refused |
+| `test/action.test.ts` | the Action's entry as a whole: the file it runs, and the environment it gives it |
+| `test/action-releases.test.ts` | every release the Action carries, on a valid roadmap, a broken one, an edited archive, and with a planted `node_modules` copy and git folder, with the results in `test/fixtures/action-releases.json` |
 
 `test/fixtures/valid/` is a complete example roadmap. Its README.md and
 done.md are the golden output of the renderer. If you change the rendering on
@@ -91,7 +94,7 @@ hand. It has these jobs:
   area, the tests of CI's own scripts and workflows (`.github/*.test.mjs`),
   actionlint, and shellcheck on `.github/*.sh`.
 - `cli`: lint, types and every test but `docs.test.ts`, then the CLI bundled
-  the way `roadmap.zip` carries it, run against the fixture. It runs twice:
+  the way `roadmap.zip` and the npm package carry it, run against the fixture. It runs twice:
   `latest` on the newest Node 22, and `floor`, where the tests that run the CLI
   as a subprocess, and the bundle, run on Node 22.0.0, the oldest that
   `engines` allows.
@@ -101,8 +104,13 @@ hand. It has these jobs:
 - `action`: runs the client-side check the way a consuming repo does, through
   `uses: ./`, with this commit packed into a tarball and passed as the action's
   `package` input. It checks the fixture, and it checks this repo's own
-  `roadmap/` with `--base`. In between, it plants files at the workspace root
-  that the action must not run, and removes them again.
+  `roadmap/` with `--base`. It runs one check with no `node` on PATH. In
+  between, it plants files at the workspace root and a git repo inside a
+  roadmap folder that the action must not run, and removes them again. It puts
+  an `npm`, `npx` and `yarn` that only leave a mark first on PATH, and springs
+  each trap once by hand, so a trap that can't fire fails the job. It also
+  checks 3.2.0's metadata, fetched from npm, with the key that the action
+  carries.
 - `gui-delivery`: the GUI's Linux and Windows binaries, on master and on a run
   started by hand, when `gui-platforms` ran and it and `gui` passed.
 - `ci`: the gate. `changes` and `quick` must pass, and `cli`, `gui` and
@@ -181,11 +189,45 @@ git push github master v3.0.1
 # 3. Publish the GitHub release; the workflow publishes to npm (see below)
 gh release create v3.0.1 --title "v3.0.1: <summary>" --notes-file <notes>
 
-# 4. Once the npm publish has finished, move the major tag, so a repo that
-#    doesn't pin the package never gets a version that isn't on npm yet
+# 4. Once the npm publish has finished, try the tagged action on the new
+#    release, and npm's key (both below). Don't go on if either fails.
+
+# 5. Move the major tag, so a repo that doesn't pin the package never gets a
+#    version that isn't on npm yet
 git tag -f v3 v3.0.1
 git push -f github v3                  # force: v3 already exists on the remote
 ```
+
+**Try the tagged action** before moving `v3`. It downloads the new release
+from npm as a user's run does, which no test before the publish can. From the
+repo root:
+
+```bash
+v=3.0.1
+tmp="$(mktemp -d)"
+git clone -q --depth 1 --branch "v$v" https://github.com/carby/simple-agentic-roadmap-skill "$tmp/action"
+cp -r cli/test/fixtures/valid "$tmp/valid"
+run() {
+  (cd "$tmp/valid" && RUNNER_TEMP="$tmp" INPUT_DIR=roadmap \
+    INPUT_PACKAGE="simple-agentic-roadmap-skill@$v" node "$tmp/action/cli/scripts/action-main.mjs")
+}
+run                                     # must pass
+sed -i 's/^bucket = .*/bucket = "someday"/' "$tmp/valid/roadmap/items/rotate-keys.md"
+run                                     # must fail, naming [bucket]
+rm -rf "$tmp"
+```
+
+**Check npm's signing key** is still the one in `scripts/action-fetch.mjs`:
+
+```bash
+curl -fsSL https://registry.npmjs.org/-/npm/v1/keys
+```
+
+The carried key's `keyid` and `key` must be listed, with `"expires": null`, and
+be what signed the new release:
+`curl -fsSL https://registry.npmjs.org/simple-agentic-roadmap-skill/3.0.1`
+names it under `dist.signatures`. If npm has a new key, the carried one has to
+change in a new release, and `v3` moves to that one.
 
 Publishing the GitHub release runs `.github/workflows/release.yml`:
 - `npm-publish` publishes the package through npm trusted publishing: no
@@ -198,7 +240,7 @@ Publishing the GitHub release runs `.github/workflows/release.yml`:
 
 **The first publish was by hand,** because npm only lets you set up a trusted
 publisher for a package that exists: `npm login && npm publish` (`prepack`
-builds `dist/`), then, on npmjs.com, the package's settings → Trusted
+builds `dist/` and `build/roadmap.mjs`), then, on npmjs.com, the package's settings → Trusted
 publishing → GitHub Actions, with repository
 `carby/simple-agentic-roadmap-skill` and workflow `release.yml`.
 

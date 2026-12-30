@@ -159,6 +159,18 @@ test("every Action input the docs use exists", () => {
   assert.deepEqual(unknown(used, inputs), [], "the docs use Action inputs that action.yml lacks");
 });
 
+// A composite action's steps would run npm, setup-node or a shell in the checked repo.
+test("the Action is JavaScript on node24, with no steps", () => {
+  const action = readRoot("action.yml");
+  const runs = action.split(/^runs:\n/m)[1] ?? "";
+  const main = /^ {2}main: *(\S+)$/m.exec(runs)?.[1] ?? "";
+
+  assert.match(runs, /^ {2}using: *["']?node24["']?$/m);
+  assert.notEqual(main, "", "action.yml names no main");
+  assert.equal(existsSync(join(ROOT, main)), true, `action.yml's main, ${main}, doesn't exist`);
+  assert.doesNotMatch(runs, /^\s*steps:/m);
+});
+
 test("the rule-tags note points at the rule table", () => {
   contains(doc("rule-tags.md"), "references/conventions.md");
 });
