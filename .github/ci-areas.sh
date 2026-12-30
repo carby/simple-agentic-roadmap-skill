@@ -17,7 +17,7 @@
 #   fixtures, and action, which packs it. Not platforms: its tests run no
 #   CLI, and the one fixture they read, cli/test/fixtures/json-schema-1.json,
 #   is covered by the gui job on Linux.
-# - gui/: gui (Linux) and platforms (macOS and Windows).
+# - gui/: gui (Linux) and platforms (Windows).
 # - roadmap/ and action.yml: action, which runs one on the other.
 #
 # Specific cases come before general ones: the first match wins.

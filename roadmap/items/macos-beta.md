@@ -41,6 +41,7 @@ Done when:
 ## Test plan
 
 - [ ] The tests in `.github/` check that no job in `ci.yml` asks for a macOS runner (automated)
-- [ ] A pull request that changes `gui/`, and its merge, get a green CI run and no macOS job (by hand)
+- [ ] A pull request that runs the GUI's jobs gets a green CI run and no macOS job (by hand)
+- [ ] After the merge, so after this item closes: master's CI run is green, with no macOS job (by hand)
 - [ ] A trial release (`gui-vX.Y.Z-rc.N`) is published without macOS, then gets the archive, and `sha256sum -c` passes both times (by hand)
 - [ ] A macOS build that fails leaves the published release as it was (by hand)

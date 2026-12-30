@@ -9,51 +9,11 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSy
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { after, describe, test } from "node:test";
+import { read, text } from "./workflow-text.mjs";
 
-const workflow = readFileSync(".github/workflows/ci.yml", "utf8").split("\n");
+const { lines: workflow, block, job, step } = read(".github/workflows/ci.yml");
 const scratch = mkdtempSync(join(tmpdir(), "ci-workflow-"));
 after(() => rmSync(scratch, { recursive: true, force: true }));
-
-const indent = (line) => line.length - line.trimStart().length;
-
-// The lines under lines[at] that are indented more than it, blank ones too.
-function under(lines, at) {
-  const rest = lines.slice(at + 1);
-  const end = rest.findIndex((line) => line.trim() && indent(line) <= indent(lines[at]));
-  return end < 0 ? rest : rest.slice(0, end);
-}
-
-// The block under the one line that matches.
-function block(lines, pattern) {
-  const found = lines.flatMap((line, i) => (pattern.test(line) ? [i] : []));
-  assert.equal(found.length, 1, `ci.yml: ${found.length} lines match ${pattern}`);
-  const body = under(lines, found[0]);
-  assert.ok(
-    body.some((line) => line.trim()),
-    `ci.yml: nothing under ${pattern}`,
-  );
-  return body;
-}
-
-// A block scalar's text, without its indentation.
-function text(lines) {
-  const width = Math.min(...lines.filter((line) => line.trim()).map(indent));
-  return lines.map((line) => line.slice(width)).join("\n");
-}
-
-const job = (name) => block(block(workflow, /^jobs:$/), new RegExp(`^  ${name}:$`));
-
-// The steps of a job, each from its `- ` line to the next one.
-function step(name, pattern) {
-  const steps = [];
-  for (const line of block(job(name), /^    steps:$/)) {
-    if (/^      - /.test(line)) steps.push([]);
-    steps.at(-1)?.push(line);
-  }
-  const found = steps.filter((lines) => lines.some((line) => pattern.test(line)));
-  assert.equal(found.length, 1, `ci.yml: ${found.length} steps of ${name} match ${pattern}`);
-  return found[0];
-}
 
 // A script the way Actions runs one with `shell: bash`.
 function bash(script, env, cwd = scratch) {

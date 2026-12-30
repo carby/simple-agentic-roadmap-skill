@@ -103,6 +103,12 @@ test('every tracked file that runs everything is on a short list', () => {
     '.github/ci-changes.sh',
     '.github/ci-changes.test.mjs',
     '.github/ci-workflow.test.mjs',
+    '.github/gui-attach.sh',
+    '.github/gui-attach.test.mjs',
+    '.github/gui-pack.sh',
+    '.github/gui-pack.test.mjs',
+    '.github/gui-release.test.mjs',
+    '.github/workflow-text.mjs',
     '.github/workflows/ci.yml',
   ];
   const tracked = execFileSync('git', ['ls-files'], { cwd: join(dir, '..'), encoding: 'utf8' });
