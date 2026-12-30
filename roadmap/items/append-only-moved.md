@@ -2,7 +2,7 @@
 id = "append-only-moved"
 title = "check --base follows a roadmap that was moved or symlinked"
 bucket = "now"
-rank = 7
+rank = 8
 filed = 2026-12-29
 
 [refs]
