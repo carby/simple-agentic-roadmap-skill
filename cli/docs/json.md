@@ -36,10 +36,13 @@ With `--json`, and always with `export`:
 4. The exit code agrees with `ok`: 0 when it is true, and non-zero otherwise.
 5. It never prompts.
 6. stderr is only for a crash, which prints a stack trace there, next to a
-   `crash` document on stdout.
+   `crash` document on stdout. The exception is the line a global
+   `roadmap` writes when it [hands off](install.md#the-hand-off) to the
+   repo's copy. So don't merge stderr into stdout, or take any stderr as a
+   failure.
 
-`--help` and `--version` are the one exception: they print text, as they do
-without `--json`.
+`--help` and `--version` are the exception to all of this: they print text,
+as they do without `--json`.
 
 ## Failures
 
@@ -99,7 +102,7 @@ The top level:
   relative to it.
 - `git`: `branch` (null on a detached HEAD) and `clean` (whether the whole
   working tree has no changes, untracked files included). It is null outside
-  a git repository.
+  a git repository, and with [`--no-git`](#a-repo-you-dont-trust).
 - `milestones`: those roadmap.toml declares, by date, then id. Each has
   `date` and `reached` (null until someone marks it met), plus:
   - `due`: the items due for it, open and archived.
@@ -120,7 +123,7 @@ Each item, open or archived:
   one.
 - `body`: the prose after the closing `+++`, untrimmed.
 - `committed`: the author date of the last commit that changed the file. It
-  is null when git doesn't track the file, or outside git.
+  is null when git doesn't track the file, outside git, and with `--no-git`.
 - `depends_on` and `due`: the item's dependencies and the milestones it is
   due for, always as lists. They are empty when the frontmatter field is
   missing or malformed. An archived item's older `milestone = "beta"` comes
@@ -146,6 +149,34 @@ Each open item also has:
 - `waits_on`: what holds a waiting item. `items` are its open dependencies,
   and `milestones` are the milestones it depends on that nobody has marked
   reached.
+
+## A repo you don't trust
+
+A global `roadmap` runs the copy the repo's package.json pins, and `export`
+asks git, which follows the repo's own settings. To read a repo without
+either, use both of these:
+
+```bash
+ROADMAP_NO_HANDOFF=1 roadmap --version          # 3.4.0 or later?
+ROADMAP_NO_HANDOFF=1 roadmap export --no-git
+```
+
+- `ROADMAP_NO_HANDOFF` skips the [hand-off](install.md#the-hand-off). Any
+  non-empty value does.
+- `export --no-git` starts no git. `git` and every item's `committed` are
+  null, and all else is the same, under the same schema. Only `export` takes
+  it.
+
+With both, an installed `roadmap`, started directly, starts neither the
+repo's copy nor git. `npx --no -- roadmap` starts the repo's copy itself, so
+the variable does nothing there. `--no-git` without the variable still hands
+off.
+
+A program should check the version first, with the variable set. That prints
+the global CLI's own version and starts neither the repo's copy nor git.
+3.4.0 and later have `--no-git`. An older CLI starts no git when given it:
+3.0.0 to 3.3.0 answer with a JSON `usage` failure, and 2.x releases, which
+have no `export`, print usage text on stderr, nothing on stdout, and exit 2.
 
 ## `list --json`
 

@@ -132,6 +132,28 @@ test("export in git gives each file's last commit, the branch and whether it is 
   assert.equal(doc.git.branch, null);
 });
 
+test("export --no-git is export with git and every committed null", () => {
+  const root = gitRepo(rich());
+  git(root, "add", "-A");
+  git(root, "commit", "-q", "-m", "roadmap");
+  const [doc] = exported(root);
+  const [without, result] = exported(root, ["--no-git"]);
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.notEqual(doc.git, null);
+  assert.notEqual(byId(doc).a.committed, null);
+  const bare = (items: Doc[]) => items.map((i) => ({ ...i, committed: null }));
+  assert.deepEqual(without, { ...doc, git: null, items: bare(doc.items), archived: bare(doc.archived) });
+});
+
+test("only export takes --no-git", () => {
+  const root = rich();
+  for (const command of ["list", "check"]) {
+    const result = run([command, "--json", "--no-git"], root);
+    assert.deepEqual([result.status, JSON.parse(result.stdout).rule], [2, "usage"], command);
+  }
+});
+
 test("export on a branch with no commits yet still names it", () => {
   const root = gitRepo(rich());
   const [doc] = exported(root);

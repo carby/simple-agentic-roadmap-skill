@@ -231,7 +231,11 @@ export const COMMANDS: Record<string, Command> = {
   export: {
     help: "print the whole roadmap as one JSON document, for a GUI or a script (see docs/json.md)",
     run: (rm, args) => cmdExport(rm as Roadmap, args),
-    options: [DIR, { flag: "--json", dest: "json", kind: "flag", help: "accepted; export always prints JSON" }],
+    options: [
+      DIR,
+      { flag: "--json", dest: "json", kind: "flag", help: "accepted; export always prints JSON" },
+      { flag: "--no-git", dest: "no_git", kind: "flag", help: "start no git; git and committed are null" },
+    ],
   },
   move: {
     help: "move an item to another bucket or rank: by default above its dependents there, else at the bottom",

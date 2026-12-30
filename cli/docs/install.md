@@ -66,11 +66,38 @@ git add package.json package-lock.json .gitignore roadmap
 `init` sees the pin in package.json and leaves roadmap.toml unpinned. Upgrades
 then go through your normal dependency updates, and commands run as
 `npx --no -- roadmap ...`. A global `roadmap` works here too: it **hands off**
-to the copy the repo's package.json pins, so it always runs that version.
+to the copy the repo's package.json pins, so it always runs that version
+(see [The hand-off](#the-hand-off)).
 
 In a repo with no `package.json` yet, run `npm init -y` first. Without one, npm
 quietly installs into the nearest parent directory that has a `package.json`
 (often your home directory), and the pin never reaches the repo.
+
+### The hand-off
+
+From 3.4.0, a global `roadmap` says when it hands off, in one line on stderr:
+
+```text
+roadmap: handing off to simple-agentic-roadmap-skill 3.4.0 in /home/me/src/app/node_modules/simple-agentic-roadmap-skill, which package.json pins
+```
+
+The copy it runs is code from the repo's `node_modules`, so use `roadmap` this
+way only in repos you trust.
+
+To run your global CLI instead, for example to try a newer release before you
+move the pin, set `ROADMAP_NO_HANDOFF`:
+
+```bash
+ROADMAP_NO_HANDOFF=1 roadmap check
+```
+
+- `check` may then disagree with CI, which runs the pinned version.
+- Commands that write may write what the pinned version rejects. So use this
+  to read or try out, and move the pin before you run `update`.
+- It does nothing for `npx --no -- roadmap`, which starts the repo's copy
+  itself.
+
+To read a repo you don't trust, see [JSON output](json.md#a-repo-you-dont-trust).
 
 ## 3. Tell your agent the skill is required
 

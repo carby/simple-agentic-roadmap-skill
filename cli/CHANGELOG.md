@@ -7,6 +7,20 @@ notes** say what you have to do after `update`. Where a release changes the
 rules `check` enforces, it says so there, because a stricter rule can turn a
 passing `check` red.
 
+## Unreleased
+
+- A global `roadmap` that [hands off](docs/install.md#the-hand-off) to the
+  repo's pinned copy now says so, in one line on stderr.
+- `ROADMAP_NO_HANDOFF=1` is now a documented way to skip the hand-off.
+- `export --no-git` prints the roadmap without starting git. See
+  [JSON output](docs/json.md#a-repo-you-dont-trust).
+
+### Upgrade notes
+
+A script that treats any output on stderr as a failure now fails where a
+global `roadmap` hands off. Go by the exit code instead. This applies once the
+global CLI is 3.4.0, whichever version the repo pins.
+
 ## 3.3.0 — 2026-12-30
 
 - **The GitHub Action no longer uses npm.** It is a JavaScript action that runs
