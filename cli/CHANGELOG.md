@@ -7,7 +7,7 @@ notes** say what you have to do after `update`. Where a release changes the
 rules `check` enforces, it says so there, because a stricter rule can turn a
 passing `check` red.
 
-## Unreleased
+## 3.3.0 — 2026-12-30
 
 - **The GitHub Action no longer uses npm.** It is a JavaScript action that runs
   the CLI's single file with Node, so npm's settings, packages and commands have
