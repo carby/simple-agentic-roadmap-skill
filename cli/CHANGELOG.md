@@ -7,7 +7,7 @@ notes** say what you have to do after `update`. Where a release changes the
 rules `check` enforces, it says so there, because a stricter rule can turn a
 passing `check` red.
 
-## Unreleased
+## 3.4.0 — 2026-12-30
 
 - A global `roadmap` that [hands off](docs/install.md#the-hand-off) to the
   repo's pinned copy now says so, in one line on stderr.
