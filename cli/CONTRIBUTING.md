@@ -184,18 +184,22 @@ npm test && git commit -am "chore: release 3.0.1"
 
 # 2. Tag the release and push it
 git tag v3.0.1
-git push github master v3.0.1
+git push origin master v3.0.1
 
 # 3. Publish the GitHub release; the workflow publishes to npm (see below)
 gh release create v3.0.1 --title "v3.0.1: <summary>" --notes-file <notes>
 
-# 4. Once the npm publish has finished, try the tagged action on the new
-#    release, and npm's key (both below). Don't go on if either fails.
+# 4. Wait until npm lists the new version, which can take a few minutes after
+#    the publish has finished. A 404 until then is normal.
+npm view simple-agentic-roadmap-skill@3.0.1 version
+
+#    Then try the tagged action on it, and npm's key (both below). Don't go on
+#    if either fails.
 
 # 5. Move the major tag, so a repo that doesn't pin the package never gets a
 #    version that isn't on npm yet
 git tag -f v3 v3.0.1
-git push -f github v3                  # force: v3 already exists on the remote
+git push -f origin v3                  # force: v3 already exists on the remote
 ```
 
 **Try the tagged action** before moving `v3`. It downloads the new release
@@ -283,7 +287,7 @@ To release:
 # 0. A trial first, from the branch or master: the binaries, under a
 #    prerelease. Run the hand checks in gui/README.md (Tests) on them, then
 #    delete it, tag and all.
-git tag gui-v0.2.0-rc.1 && git push github gui-v0.2.0-rc.1
+git tag gui-v0.2.0-rc.1 && git push origin gui-v0.2.0-rc.1
 gh release delete gui-v0.2.0-rc.1 --cleanup-tag --yes
 
 # 1. Bump `version` in gui/Cargo.toml, then the lockfile; the workflow
@@ -293,14 +297,14 @@ git commit -am "chore(gui): release 0.2.0"
 
 # 2. Tag it and push: CI does the rest
 git tag gui-v0.2.0
-git push github master gui-v0.2.0
+git push origin master gui-v0.2.0
 ```
 
 - **Never create a GUI release by hand,** in the web UI least of all: "Set
   as latest" is ticked there by default, which would take `releases/latest`
   away from the CLI's `roadmap.zip`.
 - **If the Linux or Windows build fails,** nothing is released:
-  re-run the failed jobs if it was a hiccup. Otherwise fix it, delete the tag (`git push github :refs/tags/gui-v0.2.0` and
+  re-run the failed jobs if it was a hiccup. Otherwise fix it, delete the tag (`git push origin :refs/tags/gui-v0.2.0` and
   `git tag -d gui-v0.2.0`) and push it again.
 - **If the macOS build is missing** (no runner came, say), start it again:
   - within 30 days, "Re-run failed jobs" on the release's run. Never "Re-run
