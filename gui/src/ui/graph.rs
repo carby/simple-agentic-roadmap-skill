@@ -37,7 +37,7 @@ pub struct GraphScroll {
 /// The page's own keys, read before anything draws. The arrows and Enter
 /// belong to the focused card, in `graph_view`.
 pub fn keys(ctx: &egui::Context, state: &State, view: &UiState, actions: &mut Vec<Action>) {
-    if view.open_path.is_some() || state.view.is_overview() || ctx.text_edit_focused() {
+    if view.open_folder.is_some() || state.view.is_overview() || ctx.text_edit_focused() {
         return;
     }
     let pressed = |key: Key| ctx.input_mut(|i| i.consume_key(Modifiers::NONE, key));

@@ -359,10 +359,10 @@ was ("was Now·3"), so it can be put back by hand.
 each item it names. OK or Esc returns to the dialog with everything still
 filled in. The GUI never suggests a fix: the rules are the CLI's.
 
-The edit dialogs and the refusal are modal, and while one shows no key
-reaches the window behind it. Open folder… isn't modal, since it changes
-nothing. Edits are off, with the reason at the foot of the menu, for an
-archived item, while another edit runs, and with a CLI older than 3.1.0.
+The edit dialogs, the refusal and Open folder… are modal, and while one
+shows no key or click reaches the window behind it. Edits are off, with the
+reason at the foot of the menu, for an archived item, until the roadmap has
+loaded, while another edit runs, and with a CLI older than 3.1.0.
 
 ## Check problems
 
@@ -451,6 +451,7 @@ The tests need no window. They cover:
   changed-on-disk flag and paths;
 - the queue: lanes, separators, glyphs, tags, chips, the archived fold, the
   filter, find and the strip's text;
+- Open folder… and its system dialog's answers, with none shown;
 - the file watcher;
 - the snapshot structs, checked against the schema the CLI records;
 - the real CLI's exports and check, in six tests that need `ROADMAP_CLI`,
@@ -507,8 +508,10 @@ Drawing is checked by hand, before a release and after changing `ui/`:
    folder…. Opening a folder without a roadmap says so in a banner and
    keeps what was open.
 6. **Open folder…:** typing a path works. Browse… opens a system dialog
-   where an xdg portal runs. Under WSLg there may be none, and then the
-   path field still works.
+   where an xdg portal runs, and is off until that answers. Picking a folder
+   closes Open folder… and opens it; cancelling leaves it up with the path as
+   typed. Under WSLg there may be no portal, and then the path field still
+   works.
 7. **An old CLI:**
    - `cargo run -- --cli "npx -y -p simple-agentic-roadmap-skill@2.2.0
      roadmap" ..` shows "--cli runs roadmap 2.2.0; the GUI needs 3.0.0 or

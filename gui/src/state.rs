@@ -1139,9 +1139,10 @@ impl State {
         if self.edit.is_some() {
             return Some("An edit is running".into());
         }
-        self.snapshot
-            .as_ref()
-            .and_then(|s| crate::edit::version_gate(&s.version))
+        match &self.snapshot {
+            Some(s) => crate::edit::version_gate(&s.version),
+            None => Some("The roadmap isn't loaded".into()),
+        }
     }
 
     fn reload(&mut self) -> Vec<Effect> {
@@ -2052,6 +2053,12 @@ mod tests {
             result: Ok(Done::default()),
         });
         assert!(state.probes.is_empty());
+    }
+
+    #[test]
+    fn edits_are_off_until_the_roadmap_loads() {
+        let (state, _) = State::new(Some(dir()));
+        assert_eq!(state.edit_blocker(false).as_deref(), Some("The roadmap isn't loaded"));
     }
 
     #[test]

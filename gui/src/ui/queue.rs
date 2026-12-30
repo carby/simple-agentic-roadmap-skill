@@ -37,7 +37,7 @@ pub(super) fn body(size: f32) -> FontId {
 /// Keys, read before anything draws, so a text field that loses focus this
 /// frame (Esc, Enter) isn't mistaken for no text field at all.
 pub fn keys(ctx: &egui::Context, state: &State, view: &mut UiState, actions: &mut Vec<Action>) {
-    if view.open_path.is_some() || state.snapshot.is_none() {
+    if view.open_folder.is_some() || state.snapshot.is_none() {
         return;
     }
     let mut msg = |m: Msg, view: &mut UiState| {

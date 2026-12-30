@@ -11,7 +11,8 @@ mod milestones;
 pub mod palette;
 mod queue;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::Receiver;
 
 use eframe::egui::{self, Align2, Color32, RichText, ScrollArea, TextStyle};
 
@@ -50,11 +51,21 @@ pub enum Action {
     Menu(String),
 }
 
+/// The Open folder dialog, while it shows.
+pub struct OpenFolder {
+    pub path: String,
+    /// The system picker Browse… started, until it answers. Closing the
+    /// dialog drops this, so a late answer goes nowhere.
+    pub picking: Option<Receiver<Option<PathBuf>>>,
+    /// Give the path field focus.
+    pub focus: bool,
+}
+
 /// What only the drawing needs to remember.
 #[derive(Default)]
 pub struct UiState {
-    /// The Open folder dialog's text, while it shows.
-    pub open_path: Option<String>,
+    /// The Open folder dialog, while it shows.
+    pub open_folder: Option<OpenFolder>,
     /// Give the find field focus next frame.
     pub find_focus: bool,
     /// Scroll the selection into view next frame.
@@ -116,7 +127,7 @@ pub fn draw(ui: &mut egui::Ui, state: &State, view: &mut UiState, cx: &Context) 
     let mut actions = Vec::new();
     // A dialog, the menu or the refusal alert takes every key: nothing
     // behind it moves, opens or filters.
-    let modal = view.open_path.is_some() || view.dialog.is_some() || view.menu.is_some() || state.failed.is_some();
+    let modal = view.open_folder.is_some() || view.dialog.is_some() || view.menu.is_some() || state.failed.is_some();
     if !modal {
         if ui.input(|i| i.key_pressed(egui::Key::F5)) {
             actions.push(Action::Msg(Msg::Reload));
@@ -366,13 +377,16 @@ pub fn draw(ui: &mut egui::Ui, state: &State, view: &mut UiState, cx: &Context) 
             _ => {}
         }
     }
-    if let Some(text) = &mut view.open_path {
-        open_dialog(ui.ctx(), text, &mut actions);
+    if let Some(dialog) = &mut view.open_folder {
+        open_dialog(ui.ctx(), state, dialog, &mut actions);
     }
     // A right-click opens the menu here, where the view lives.
     actions.retain(|a| match a {
         Action::Menu(id) => {
-            menu::open_at_pointer(ui.ctx(), view, id);
+            // Not over Open folder: a modal lets clicks through in its first frame.
+            if view.open_folder.is_none() {
+                menu::open_at_pointer(ui.ctx(), view, id);
+            }
             false
         }
         _ => true,
@@ -545,27 +559,43 @@ fn no_roadmap(ui: &mut egui::Ui, start: &Path, actions: &mut Vec<Action>) {
     });
 }
 
-fn open_dialog(ctx: &egui::Context, text: &mut String, actions: &mut Vec<Action>) {
-    egui::Window::new("Open folder")
-        .collapsible(false)
-        .resizable(false)
-        .anchor(Align2::CENTER_CENTER, [0.0, 0.0])
-        .show(ctx, |ui| {
-            ui.label("A repository, or its roadmap folder:");
-            let field = ui.add(egui::TextEdit::singleline(text).desired_width(420.0));
-            let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-            ui.horizontal(|ui| {
-                if ui.button("Open").clicked() || enter {
-                    actions.push(Action::OpenPath(text.clone()));
-                }
-                if ui.button("Browse…").clicked() {
-                    actions.push(Action::Browse);
-                }
-                if ui.button("Cancel").clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
-                    actions.push(Action::CloseOpen);
-                }
-            });
+fn open_dialog(ctx: &egui::Context, state: &State, dialog: &mut OpenFolder, actions: &mut Vec<Action>) {
+    let modal = egui::Modal::new(egui::Id::unique("open-folder")).show(ctx, |ui| {
+        ui.set_width(420.0);
+        ui.label(RichText::new("Open folder").strong().size(14.0));
+        ui.add_space(6.0);
+        ui.label("A repository, or its roadmap folder:");
+        let field = ui.add(egui::TextEdit::singleline(&mut dialog.path).desired_width(420.0));
+        if std::mem::take(&mut dialog.focus) {
+            field.request_focus();
+        }
+        let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+        ui.add_space(8.0);
+        ui.separator();
+        ui.horizontal(|ui| {
+            if ui.button("Open").clicked() || enter {
+                actions.push(Action::OpenPath(dialog.path.clone()));
+            }
+            let browse = ui
+                .add_enabled(dialog.picking.is_none(), egui::Button::new("Browse…"))
+                .on_disabled_hover_text(
+                    "Waiting for the system's dialog. If it never came, close this and open it again.",
+                );
+            if browse.clicked() {
+                actions.push(Action::Browse);
+            }
+            if ui.button("Cancel").clicked() {
+                actions.push(Action::CloseOpen);
+            }
         });
+    });
+    // Esc is the refusal alert's while that is over this dialog.
+    if modal.is_top_modal
+        && state.failed.is_none()
+        && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+    {
+        actions.push(Action::CloseOpen);
+    }
 }
 
 /// A problem's headline and its detail, the CLI's own words kept intact.
