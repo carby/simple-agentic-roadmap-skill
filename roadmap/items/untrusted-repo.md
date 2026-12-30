@@ -2,7 +2,7 @@
 id = "untrusted-repo"
 title = "Ask before the GUI runs anything a repo brings"
 bucket = "now"
-rank = 6
+rank = 7
 filed = 2026-12-29
 depends_on = ["action-single-file", "handoff-override", "browse-closes-dialog"]
 updated = 2026-12-29

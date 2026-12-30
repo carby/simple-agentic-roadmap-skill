@@ -2,7 +2,7 @@
 id = "action-single-file"
 title = "Run the CLI as a single file in the GitHub Action, without npm"
 bucket = "now"
-rank = 3
+rank = 4
 filed = 2026-12-29
 
 [refs]
