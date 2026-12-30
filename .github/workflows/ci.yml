@@ -282,7 +282,8 @@ jobs:
   # The client-side check, run the way a consuming repo runs it: through the
   # action, against a fixture and against this repo's own roadmap. The
   # package isn't published from here, so the action gets this commit's
-  # build as a tarball through its `package` input.
+  # build as a tarball through its `package` input. The planted steps and the
+  # older releases run from the files the action carries, without the network.
   action:
     needs: changes
     if: needs.changes.outputs.action == 'true'
@@ -291,6 +292,38 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+      # The action needs no node on PATH: it runs on the runner's own. Before
+      # setup-node, which adds one that a step's PATH can't take away. The git
+      # on this PATH notes the PATH it got, to show that it was the action's.
+      - name: A PATH with git and no node
+        working-directory: .
+        run: |
+          mkdir "$RUNNER_TEMP/only-git" old-fixture
+          # `$PATH` and `$@` are for the script that is written.
+          # shellcheck disable=SC2016
+          printf '#!/bin/sh\necho "$PATH" >> "%s"\nexec "%s" "$@"\n' "$RUNNER_TEMP/action-path" "$(command -v git)" \
+            > "$RUNNER_TEMP/only-git/git"
+          chmod +x "$RUNNER_TEMP/only-git/git"
+          # The fixture as that release had it: a later index may read as stale to it.
+          git archive v3.2.0 cli/test/fixtures/valid | tar -x --strip-components=4 -C old-fixture
+      - name: The action without node on PATH
+        uses: ./
+        env:
+          PATH: ${{ runner.temp }}/only-git
+        with:
+          dir: old-fixture/roadmap
+          package: simple-agentic-roadmap-skill@3.2.0
+          base: HEAD
+      - name: It had no node
+        working-directory: .
+        run: |
+          path=$(head -n 1 "$RUNNER_TEMP/action-path")
+          test "$path" = "$RUNNER_TEMP/only-git"
+          if PATH="$path" command -v node; then
+            echo "::error::there is a node on the PATH that the action got"
+            exit 1
+          fi
+          rm -rf old-fixture
       - uses: actions/setup-node@v7
         with:
           node-version: 22
@@ -300,6 +333,58 @@ jobs:
       - name: Pack this commit
         id: pack
         run: echo "tgz=$RUNNER_TEMP/$(npm pack --silent --pack-destination "$RUNNER_TEMP" | tail -1)" >> "$GITHUB_OUTPUT"
+      # A download is trusted on npm's signature. This proves the key that the
+      # action carries, and the message it checks, on real metadata. A new key
+      # of npm's doesn't show up here, since old signatures stay valid: that is
+      # checked at each release (cli/CONTRIBUTING.md, "Releasing").
+      - name: npm's own metadata passes the action's check
+        working-directory: .
+        run: |
+          registry=https://registry.npmjs.org/simple-agentic-roadmap-skill
+          curl -fsSL --retry 5 --retry-all-errors -o "$RUNNER_TEMP/3.2.0.json" "$registry/3.2.0"
+          curl -fsSL --retry 5 --retry-all-errors -o "$RUNNER_TEMP/releases.json" "$registry"
+          node --input-type=module <<'EOF'
+          import assert from "node:assert/strict";
+          import { readFileSync } from "node:fs";
+          import { verifyRelease } from "./cli/scripts/action-fetch.mjs";
+
+          const json = (path) => JSON.parse(readFileSync(path, "utf8"));
+          const live = (name) => json(`${process.env.RUNNER_TEMP}/${name}`);
+          const table = json("cli/scripts/releases/table.json");
+
+          assert.equal(await verifyRelease(live("3.2.0.json"), "3.2.0"), table["3.2.0"].tarball);
+
+          const number = (version) => version.split(".").reduce((n, part) => n * 1000 + Number(part), 0);
+          const old = Object.entries(live("releases.json").versions).filter(
+            ([v]) => /^\d+\.\d+\.\d+$/.test(v) && number(v) >= number("2.0.0") && number(v) <= number("3.2.0"),
+          );
+          assert.ok(old.length > 0, "npm lists no release from 2.0.0 to 3.2.0");
+          for (const [version, { dist }] of old) {
+            assert.equal(table[version]?.tarball, dist.integrity, `releases/table.json and npm's ${version}`);
+          }
+          console.log(`npm has ${old.length} releases from 2.0.0 to 3.2.0, all carried`);
+          EOF
+      # The action starts none of these. From here on, one that only leaves a
+      # mark is first on PATH; our own npm steps are done.
+      - name: Put an npm, npx and yarn that only leave a mark first on PATH
+        working-directory: .
+        run: |
+          mkdir -p "$RUNNER_TEMP/fakes" "$RUNNER_TEMP/planted/marks"
+          echo "REAL_NPM=$(command -v npm)" >> "$GITHUB_ENV"
+          for tool in npm npx yarn; do
+            printf '#!/bin/sh\ntouch "%s"\n' "$RUNNER_TEMP/planted/marks/$tool" > "$RUNNER_TEMP/fakes/$tool"
+            chmod +x "$RUNNER_TEMP/fakes/$tool"
+          done
+          echo "$RUNNER_TEMP/fakes" >> "$GITHUB_PATH"
+      # A trap that can't fire proves nothing, so each is sprung once by hand.
+      - name: The fakes are what PATH finds, and leave their marks
+        working-directory: .
+        run: |
+          for tool in npm npx yarn; do
+            test "$(command -v "$tool")" = "$RUNNER_TEMP/fakes/$tool"
+            "$tool"
+            rm "$RUNNER_TEMP/planted/marks/$tool"
+          done
       - name: Fixture roadmap via the action
         uses: ./
         with:
@@ -319,6 +404,8 @@ jobs:
           chmod +x "$p/shell"
           echo "require('node:fs').writeFileSync('$p/marks/node-options', '')" > "$p/options.cjs"
           printf 'script-shell=%s\nnode-options=--require %s\n' "$p/shell" "$p/options.cjs" > .npmrc
+          "$REAL_NPM" exec --offline -c 'node -e 0'
+          rm "$p/marks/script-shell" "$p/marks/node-options"
       - name: Planted .npmrc via the action
         uses: ./
         with:
@@ -343,6 +430,8 @@ jobs:
             > "node_modules/$name/bin/roadmap.js"
           chmod +x "node_modules/$name/bin/roadmap.js"
           ln -s "../$name/bin/roadmap.js" node_modules/.bin/roadmap
+          node_modules/.bin/roadmap
+          rm "$RUNNER_TEMP/planted/marks/node-modules"
           # The fixture as that release had it: a later index may read as stale to it.
           mkdir planted
           git archive v3.1.1 cli/test/fixtures/valid | tar -x --strip-components=4 -C planted
@@ -369,10 +458,70 @@ jobs:
           ls -A "$RUNNER_TEMP/planted/marks"
           test -z "$(ls -A "$RUNNER_TEMP/planted/marks")"
           test "$OUTCOME" = failure
+      # A folder laid out as a git repo of its own, tried with the oldest
+      # release, which starts git with no protections of its own. It passes
+      # first, so that the failure after it is git's refusal.
+      - name: Plant a roadmap for the oldest release
+        working-directory: .
+        run: |
+          mkdir planted-git
+          git archive v2.0.0 test/fixtures/valid | tar -x --strip-components=3 -C planted-git
+      - name: The oldest release, with base, via the action
+        uses: ./
+        with:
+          dir: planted-git/roadmap
+          package: simple-agentic-roadmap-skill@2.0.0
+          base: HEAD
+      # The folder's own repo lacks HEAD's tree, so git fetches it from a
+      # "remote" that is a command. Without the action's settings it runs.
+      - name: Lay the roadmap out as a git repo
+        working-directory: .
+        run: |
+          p="$RUNNER_TEMP/planted"
+          printf '#!/bin/sh\ntouch "%s/marks/git-folder"\nexit 1\n' "$p" > "$p/git-command"
+          chmod +x "$p/git-command"
+          cd planted-git/roadmap
+          git init -q
+          git add -A
+          git -c user.name=planted -c user.email=planted@example.com commit -qm planted
+          tree=$(git rev-parse 'HEAD^{tree}')
+          mv .git/* .
+          rmdir .git
+          rm "objects/${tree:0:2}/${tree:2}"
+          for setting in core.worktree=. core.repositoryformatversion=1 extensions.partialClone=o \
+            remote.o.promisor=true "remote.o.url=ext::$p/git-command" protocol.ext.allow=always; do
+            git config --file config "${setting%%=*}" "${setting#*=}"
+          done
+          cd "$GITHUB_WORKSPACE"
+          # Node doesn't run it under the name it is carried by.
+          cp cli/scripts/releases/2.0.0.mjs.txt "$RUNNER_TEMP/2.0.0.mjs"
+          if ROADMAP_NO_HANDOFF=1 node "$RUNNER_TEMP/2.0.0.mjs" check --dir planted-git/roadmap --base HEAD; then
+            echo "::error::the planted repo didn't get in the way of git"
+            exit 1
+          fi
+          rm "$p/marks/git-folder"
+      - name: Planted git folder via the action (must fail)
+        id: folder
+        continue-on-error: true
+        uses: ./
+        with:
+          dir: planted-git/roadmap
+          package: simple-agentic-roadmap-skill@2.0.0
+          base: HEAD
+      - name: The git folder ran nothing
+        working-directory: .
+        env:
+          OUTCOME: ${{ steps.folder.outcome }}
+        run: |
+          ls -A "$RUNNER_TEMP/planted/marks"
+          test -z "$(ls -A "$RUNNER_TEMP/planted/marks")"
+          test "$OUTCOME" = failure
       - name: Remove what was planted
         if: always()
         working-directory: .
-        run: git clean -qfdx -- .npmrc package.json package-lock.json node_modules planted
+        run: |
+          git clean -qfdx -- .npmrc package.json package-lock.json node_modules planted
+          rm -rf planted-git old-fixture
       # On master, the last green run, not the commit before: a push that
       # rewrites the archive would be red once, and the next one would hide
       # it. A failed lookup is in `changes`, which only a re-run of all jobs
@@ -400,6 +549,20 @@ jobs:
           dir: roadmap
           package: ${{ steps.pack.outputs.tgz }}
           base: ${{ steps.base.outputs.ref }}
+      - name: No step of the action started npm, npx or yarn
+        if: always()
+        working-directory: .
+        run: |
+          marks="$RUNNER_TEMP/planted/marks"
+          if [ -d "$marks" ]; then
+            ls -A "$marks"
+            test -z "$(ls -A "$marks")"
+          fi
+      # The folder stays on the job's PATH, so the fakes themselves go.
+      - name: Take the fakes off PATH
+        if: always()
+        working-directory: .
+        run: rm -rf "$RUNNER_TEMP/fakes"
 
   # The one check the master ruleset requires besides CodeQL's. changes and
   # quick must pass. cli, gui and action must pass when `changes` asked for

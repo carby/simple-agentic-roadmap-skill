@@ -7,6 +7,37 @@ notes** say what you have to do after `update`. Where a release changes the
 rules `check` enforces, it says so there, because a stricter rule can turn a
 passing `check` red.
 
+## Unreleased
+
+- **The GitHub Action no longer uses npm.** It is a JavaScript action that runs
+  the CLI's single file with Node, so npm's settings, packages and commands have
+  no part in the run, and neither does `actions/setup-node`.
+- Releases 2.0.0 to 3.2.0 are carried by the action and need no network. A
+  newer release is downloaded from npm's registry, and runs only if its
+  checksum and npm's signature match.
+- A pull request can no longer add GitHub annotations or other workflow commands
+  through what `check` prints.
+- The npm package now carries the single file, `build/roadmap.mjs`.
+- The CLI's commands and rules are unchanged.
+
+### Upgrade notes
+
+A repo on `@v3` gets this without changing anything. Check these:
+
+- The `package` input takes a release of `simple-agentic-roadmap-skill`, a
+  local tarball or a local `.mjs`. A git address, a GitHub `owner/repo`, a URL,
+  a folder or another package's name is now refused. A tarball must hold
+  `build/roadmap.mjs`, unless it is a released one.
+- `node-version` does nothing. It is still accepted; remove it when you like.
+- The action reads less of npm's settings than npm does: `npm_config_registry`
+  and the user's npmrc (`registry`, `_authToken`, `_auth`, `cafile`). The
+  global npmrc and `username` with `_password` aren't read. See
+  [CI](docs/ci.md#a-private-npm-mirror).
+- A mirror must pass on npm's signatures, or releases after 3.2.0 are refused.
+- The runner must be able to run `node24` actions. Alpine containers on arm64
+  aren't supported.
+- On Windows, `base` with a pin below 3.1.1 is refused. Raise the pin.
+
 ## 3.2.0 — 2026-12-29
 
 - **The index drops its Mermaid chart.** `roadmap/README.md` lists the open
