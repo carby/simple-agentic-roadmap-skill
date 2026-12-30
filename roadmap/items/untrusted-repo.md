@@ -31,7 +31,7 @@ To settle in the design:
 - **How the GUI finds out** that something of the repo's would run, without running it. The npx fallback looks in so many places that it may be simpler to always ask before using it.
 - **The command line**: whether `roadmap` in a terminal stays as it is. Suggested: yes, as with other tools that use a repo's own copy, with a line in docs/install.md that says so.
 
-The GUI tells the CLI to skip the hand-off and git in the way that [handoff-override](handoff-override.md) adds, so that item comes first.
+The GUI tells the CLI to skip the hand-off and git in the way that [handoff-override](../archive/handoff-override.md) adds, so that item comes first.
 
 `--cli` and `ROADMAP_CLI` choose the program, but don't make it safe: it can still hand off to the repo's copy, be npx, or be a path inside the opened repo. The same question applies.
 

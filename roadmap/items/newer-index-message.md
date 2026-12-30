@@ -26,7 +26,7 @@ A newer marker doesn't prove that the format changed, since the lists may also b
 
 CLIs up to 3.1.0 can't be fixed: they keep the old message, and they compare the marker too, so a versioned marker alone fails their `check`. Shipping this in the same release as drop-mermaid saves most repos a second break, but not all: `index` leaves done.md alone until its list next changes, so it can start to fail for them later.
 
-[handoff-override](handoff-override.md) is related: a global CLI may run the copy the repo pins, and the message has to name the one to update.
+[handoff-override](../archive/handoff-override.md) is related: a global CLI may run the copy the repo pins, and the message has to name the one to update.
 
 Done when:
 - `check` reports a block that differs and names a newer version as a `[generated]` problem that names both versions and says how to update: raise the pin where package.json pins the CLI, otherwise update the global one. For a `-dev` marker it says to use that build or wait for the release.

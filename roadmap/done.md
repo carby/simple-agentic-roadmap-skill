@@ -17,9 +17,10 @@ append-only. See [`README.md`](README.md).
 - **GUI editing: change the roadmap from the GUI** — 2027-02-28: 5 shipped
 - **GUI preview: the read-only view** — 2026-12-31: 7 shipped
 
-### 2026-12 (15)
+### 2026-12 (16)
 
 - **shipped** [Run the CLI as a single file in the GitHub Action, without npm](archive/action-single-file.md) — closed 2026-12-30 as `#80` — changed from the plan
+- **shipped** [Say when a global roadmap hands off to the pinned copy, and allow skipping it and git](archive/handoff-override.md) — closed 2026-12-30 as `#81` — as planned
 - **shipped** [Make macOS a beta in the GUI, built only for releases](archive/macos-beta.md) — closed 2026-12-30 as `#79` — for Shared CI: this repo merges and releases through check, gate and delivery (2027-02-28) — as planned
 - **shipped** [CI skips every test a change can't affect, on master too](archive/ci-test-areas.md) — closed 2026-12-29 as `#72` — for Shared CI: this repo merges and releases through check, gate and delivery (2027-02-28) — as planned
 - **shipped** [The GUI's tests use their own fixture, not this repo's roadmap](archive/gui-test-fixture.md) — closed 2026-12-29 as `#71` — for Shared CI: this repo merges and releases through check, gate and delivery (2027-02-28) — as planned
