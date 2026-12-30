@@ -1,10 +1,12 @@
 +++
 id = "macos-beta"
 title = "Make macOS a beta in the GUI, built only for releases"
-bucket = "now"
-rank = 3
 filed = 2026-12-30
 milestone = ["shared-ci"]
+closed = 2026-12-30
+outcome = "shipped"
+shipped_as = "#79"
+reason = "as-planned"
 
 [refs]
 files = [".github/workflows/ci.yml", ".github/workflows/gui-release.yml", ".github/ci-areas.sh", "README.md", "gui/README.md", "cli/CONTRIBUTING.md"]
@@ -40,8 +42,10 @@ Done when:
 
 ## Test plan
 
-- [ ] The tests in `.github/` check that no job in `ci.yml` asks for a macOS runner (automated)
-- [ ] A pull request that runs the GUI's jobs gets a green CI run and no macOS job (by hand)
+- [x] The tests in `.github/` check that no job in `ci.yml` asks for a macOS runner (automated)
+- [x] A pull request that runs the GUI's jobs gets a green CI run and no macOS job (by hand)
 - [ ] After the merge, so after this item closes: master's CI run is green, with no macOS job (by hand)
-- [ ] A trial release (`gui-vX.Y.Z-rc.N`) is published without macOS, then gets the archive, and `sha256sum -c` passes both times (by hand)
-- [ ] A macOS build that fails leaves the published release as it was (by hand)
+- [x] A trial release (`gui-vX.Y.Z-rc.N`) is published without macOS, then gets the archive, and `sha256sum -c` passes both times (by hand)
+- [x] A macOS build that fails leaves the published release as it was (by hand)
+
+**2026-12-30: shipped in #79, as planned.** macOS gets a checksum file of its own, SHA256SUMS-macos, so SHA256SUMS never changes after publishing. Two trial releases, deleted since, showed it on GitHub: one was published while no macOS runner came; a macOS test made to fail left the release as it was; a deleted macOS archive came back when the workflow was started by hand for the tag; and another build of an archive that was already up was refused (the script run from a developer's machine, not in Actions). gui-release.yml started by hand on a branch released nothing. Still to see after the merge: a green CI run on master with no macOS job.
