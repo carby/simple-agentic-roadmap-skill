@@ -132,14 +132,15 @@ function finite(value: unknown): unknown {
  * ways, each open item's readiness as the index computes it, each file's
  * last commit, and git's branch and state. A file that won't parse is
  * listed in `unreadable` and named in a warning, rather than failing the
- * whole snapshot, so one file mid-edit doesn't blank the GUI. */
-export function snapshot(rm: Roadmap, ctx: JsonContext): Record<string, unknown> {
+ * whole snapshot, so one file mid-edit doesn't blank the GUI. Without
+ * `useGit`, git is never started. */
+export function snapshot(rm: Roadmap, ctx: JsonContext, useGit = true): Record<string, unknown> {
   const [open, archived, problems] = load(rm);
   open.sort((a, b) => cmp([...positionKey(a, 9), a.id], [...positionKey(b, 9), b.id]));
   const everything = [...open, ...archived];
   const byId = byIdOf(everything);
   const dir = resolve(rm.dir);
-  const [committed] = lastCommits(rm, [rm.itemsDir, rm.archiveDir]);
+  const committed = useGit ? lastCommits(rm, [rm.itemsDir, rm.archiveDir])[0] : null;
 
   const dependents = new Map<string, string[]>();
   for (const item of everything) {
@@ -156,7 +157,7 @@ export function snapshot(rm: Roadmap, ctx: JsonContext): Record<string, unknown>
     frontmatter: item.meta,
     frontmatter_raw: item.frontmatterRaw,
     body: item.body,
-    committed: committed.get(resolve(item.path)) ?? null,
+    committed: committed?.get(resolve(item.path)) ?? null,
     depends_on: dependsOn(item),
     due: dueIds(item),
     dependents: dependents.get(item.id) ?? [],
@@ -179,7 +180,7 @@ export function snapshot(rm: Roadmap, ctx: JsonContext): Record<string, unknown>
   return {
     version: VERSION,
     dir,
-    git: gitStatus(rm),
+    git: useGit ? gitStatus(rm) : null,
     milestones,
     items: open.map((item) => {
       const waits = waitsOf(item, byId, rm.milestones);

@@ -54,7 +54,9 @@ a session, find out how this repo runs it:
 1. Run `roadmap --version`. If it prints `roadmap <x.y.z>`, the CLI is
    installed globally: run commands as `roadmap ...`, as written below. A
    global CLI hands off to the repo's own copy when package.json pins one, so
-   it always runs the version the repo pins.
+   it always runs the version the repo pins. It then says so in one line on
+   stderr, `roadmap: handing off to ...`, which is normal. Don't set
+   `ROADMAP_NO_HANDOFF` to skip it unless the user asks.
 2. Otherwise run `npx --no -- roadmap --version`. If that works, the repo pins
    the package as a dev dependency: run every command below as
    `npx --no -- roadmap ...` instead. The `--no --` matters: an unrelated

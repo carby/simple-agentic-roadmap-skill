@@ -475,7 +475,7 @@ export function cmdList(rm: Roadmap, args: Args): number {
 
 /** The whole roadmap as one JSON document: see json.ts and docs/json.md. */
 export function cmdExport(rm: Roadmap, args: Args): number {
-  emit(args.ctx, snapshot(rm, args.ctx));
+  emit(args.ctx, snapshot(rm, args.ctx, !args.no_git));
   return 0;
 }
 

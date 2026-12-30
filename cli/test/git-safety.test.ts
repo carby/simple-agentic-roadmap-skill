@@ -4,10 +4,20 @@
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { devNull } from "node:os";
 import { delimiter, join, posix, resolve, win32 } from "node:path";
 import { type TestContext, test } from "node:test";
+import { pathToFileURL } from "node:url";
 import {
   BIN,
   closedMeta,
@@ -277,6 +287,73 @@ test("check --base reads the real repo, not a planted roadmap/", () => {
 
   assert.equal(result.status, 1, result.stdout);
   contains(result.stderr, "[append-only]");
+});
+
+// ---- export --no-git
+
+test("export --no-git starts no git on PATH", { skip: shell }, () => {
+  const root = repo();
+  const bin = tempDir();
+  const marker = join(bin, "marker");
+  script(join(bin, "git"), marker);
+  const env = { PATH: `${bin}${delimiter}${process.env.PATH}` };
+  run(["export"], root, env);
+  assert.ok(existsSync(marker), "export started no git");
+  rmSync(marker);
+
+  const result = run(["export", "--no-git"], root, env);
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.ok(!existsSync(marker), "git was started");
+});
+
+test("export --no-git starts no process at all", () => {
+  const root = repo();
+  const dir = tempDir();
+  const log = join(dir, "log");
+  const preload = join(dir, "count.mjs");
+  writeFileSync(
+    preload,
+    `import childProcess from "node:child_process";
+import { appendFileSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
+for (const name of ["spawn", "spawnSync", "exec", "execSync", "execFile", "execFileSync", "fork"]) {
+  const real = childProcess[name];
+  childProcess[name] = (...args) => {
+    appendFileSync(${JSON.stringify(log)}, name + "\\n");
+    return real(...args);
+  };
+}
+syncBuiltinESMExports();
+`,
+  );
+  const calls = (args: string[]) => {
+    writeFileSync(log, "");
+    const result = run(args, root, { NODE_OPTIONS: `--import ${pathToFileURL(preload).href}` });
+    assert.equal(result.status, 0, result.stderr);
+    return read(log).split("\n").filter(Boolean).length;
+  };
+
+  assert.ok(calls(["export"]) > 0, "the count saw no process");
+  assert.equal(calls(["export", "--no-git"]), 0);
+});
+
+// A filter is a command the hardening doesn't turn off.
+test("export --no-git runs no filter from the repo's own config", { skip: shell }, (t) => {
+  const fixture = configured((folder, command) => {
+    git(folder, "config", "filter.p.clean", command);
+    write(join(folder, ".git", "info", "attributes"), "* filter=p\n");
+    // A new time, so git has to read the file again to know it is unchanged.
+    utimesSync(join(folder, ENTRY), new Date(0), new Date(0));
+  });
+  run(["export"], fixture.root);
+  if (!existsSync(fixture.marker)) return t.skip("this git doesn't run a clean filter on status");
+  rmSync(fixture.marker);
+
+  const result = run(["export", "--no-git"], fixture.root);
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.ok(!existsSync(fixture.marker), "the planted command ran");
 });
 
 // ---- what must work as before

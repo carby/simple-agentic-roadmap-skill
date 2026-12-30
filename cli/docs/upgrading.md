@@ -64,9 +64,10 @@ dependency) and runs `roadmap update` in their own clone.
 
 ## How drift shows up
 
-- `roadmap --version` says which release you are running. A global CLI hands
-  off to the copy the repo's package.json pins, so in such a repo it prints
-  that version.
+- `roadmap --version` says which release you are running. A global CLI
+  [hands off](install.md#the-hand-off) to the copy the repo's package.json
+  pins, so in such a repo it prints that version.
+  `ROADMAP_NO_HANDOFF=1 roadmap --version` prints the global CLI's own.
 - `version` in roadmap.toml says which release the repo pins, when it doesn't
   pin through package.json. Every command but `update` warns on stderr when
   it runs another release.
