@@ -35,7 +35,7 @@ The GUI tells the CLI to skip the hand-off and git in the way that [handoff-over
 
 `--cli` and `ROADMAP_CLI` choose the program, but don't make it safe: it can still hand off to the repo's copy, be npx, or be a path inside the opened repo. The same question applies.
 
-[browse-closes-dialog](browse-closes-dialog.md) changes the same Open folder… flow and comes first too.
+[browse-closes-dialog](../archive/browse-closes-dialog.md) changes the same Open folder… flow and comes first too.
 
 Done when:
 - nothing from a repo runs in the GUI before the person has said yes to it: at start, through Open folder…, on a reload and before an edit.
