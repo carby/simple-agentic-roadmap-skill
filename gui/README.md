@@ -23,18 +23,23 @@ Take the archive for your platform from the newest `gui-v` release on the
 (the repo's "latest release" is the CLI's), unpack it, and put
 `roadmap-gui` (`roadmap-gui.exe` on Windows) somewhere on your PATH.
 
+macOS is a beta. Its archive is added after the release is published, and
+only if its tests and build pass, so a release may come without it or get it
+later.
+
 | Platform | Archive |
 |---|---|
 | Linux x86_64 | `roadmap-gui-<version>-linux-x86_64.tar.gz` |
-| macOS, Apple Silicon | `roadmap-gui-<version>-macos-arm64.tar.gz` |
+| macOS, Apple Silicon (beta) | `roadmap-gui-<version>-macos-arm64.tar.gz` |
 | Windows x86_64 | `roadmap-gui-<version>-windows-x86_64.zip` |
 
-Check the archive against the release's `SHA256SUMS`, in the folder you
-downloaded both to:
+Check the archive against the release's `SHA256SUMS`, or `SHA256SUMS-macos`
+for macOS (releases up to 0.3.0 have macOS in `SHA256SUMS`), in the folder
+you downloaded both to:
 
 ```bash
-sha256sum -c --ignore-missing SHA256SUMS        # Linux
-shasum -a 256 -c --ignore-missing SHA256SUMS    # macOS
+sha256sum -c --ignore-missing SHA256SUMS              # Linux
+shasum -a 256 -c --ignore-missing SHA256SUMS-macos    # macOS
 ```
 
 On Windows, compare `(Get-FileHash <archive>).Hash` in PowerShell with the
@@ -59,7 +64,7 @@ What each platform needs:
   (libX11, libXcursor, libXrandr, libXi, libxkbcommon-x11), and EGL or GL.
   A desktop has them. Under WSL it opens through X11 (see
   [Under WSL](#under-wsl)).
-- **macOS:** Apple Silicon only. The binary is unsigned, so macOS blocks it
+- **macOS (beta):** Apple Silicon only. The binary is unsigned, so macOS blocks it
   at first: run `xattr -d com.apple.quarantine roadmap-gui`, or open it once
   and allow it in System Settings › Privacy & Security › Open Anyway.
 - **Windows:** x86_64. The binary is unsigned, so SmartScreen warns: More
@@ -301,14 +306,18 @@ Wayland, for when WSLg fixes it.
 
 To try the GUI without Rust, take a binary from CI. After a merge to master
 that changes the GUI, once the tests pass, CI builds it in release mode and
-keeps it as an artifact on the run's page: `roadmap-gui-linux-x86_64`,
-`roadmap-gui-macos-arm64` (Apple Silicon) and `roadmap-gui-windows-x86_64`.
-Not every run has them, so take them from the newest run on master that does
-(Actions › that run › Artifacts, which needs a GitHub login). Branches and
-pull requests get no binaries.
+keeps it as an artifact on the run's page: `roadmap-gui-linux-x86_64` and
+`roadmap-gui-windows-x86_64`. Not every run has them, so take them from the
+newest run on master that does (Actions › that run › Artifacts, which needs a
+GitHub login). Branches and pull requests get binaries only from a run started
+by hand.
 
-- The artifact is a zip, which drops the execute bit: on Linux and macOS,
-  run `chmod +x roadmap-gui` first.
+For macOS, a beta, start the build by hand: `gh workflow run gui-release.yml
+--ref <branch>` tests and builds it, releases nothing, and keeps the archive as
+the artifact `macos-beta`.
+
+- The artifact is a zip, which drops the execute bit: on Linux, run
+  `chmod +x roadmap-gui` first. The `.tar.gz` inside `macos-beta` keeps it.
 - The macOS binary is unsigned. Run
   `xattr -d com.apple.quarantine roadmap-gui`, or allow it in System
   Settings › Privacy & Security › Open Anyway.
@@ -425,8 +434,10 @@ ROADMAP_CLI="node $PWD/../cli/bin/roadmap.js" cargo test -- --include-ignored   
 
 Run these before you push. CI runs all of them on Linux, for a push to master
 and for a pull request that changes `gui/` or `cli/`. It also runs the tests on
-macOS and Windows, with no real CLI, when `gui/` changes. The full map is in
-[cli/CONTRIBUTING.md](../cli/CONTRIBUTING.md#ci).
+Windows, with no real CLI, when `gui/` changes. The full map is in
+[cli/CONTRIBUTING.md](../cli/CONTRIBUTING.md#ci). macOS is a beta: its tests
+run only for a GUI release, or when you start them by hand (see
+[Builds from CI](#builds-from-ci)).
 Windows has fake CLIs of its own, as `.cmd` shims like the ones npm
 installs: one found on PATH and given awkward arguments, one reading
 stdin, and one whose `node` a timeout has to end.

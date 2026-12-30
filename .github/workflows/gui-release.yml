@@ -1,15 +1,21 @@
 name: GUI release
 
 # A GUI release starts with a pushed tag, `gui-vX.Y.Z` (or `gui-vX.Y.Z-rc.N`
-# for a trial). CI builds the binaries, and only when every one has built
-# does it create the release, with the archives and their checksums, and
-# publish it. So no GUI release is ever public without its binaries, and
-# none becomes the repo's latest release: `releases/latest` stays the CLI's,
-# which serves roadmap.zip. The CLI's own releases (`v` tags) are
-# release.yml's. See cli/CONTRIBUTING.md, "A GUI release".
+# for a trial). CI builds the Linux and Windows binaries, and only when both
+# have built does it create the release, with the archives and their
+# checksums, and publish it. So no GUI release is ever public without those
+# two, and none becomes the repo's latest release: `releases/latest` stays the
+# CLI's, which serves roadmap.zip. The CLI's own releases (`v` tags) are
+# release.yml's.
+#
+# macOS is a beta, which nothing waits for. It is tested and built alongside,
+# and its archive and SHA256SUMS-macos are added to the published release if
+# that passes. A run by hand does macOS only: on a `gui-v` tag it adds them,
+# elsewhere it releases nothing. See cli/CONTRIBUTING.md, "A GUI release".
 on:
   push:
     tags: ["gui-v*"]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -17,7 +23,8 @@ permissions:
 jobs:
   # The tag names the version gui/Cargo.toml holds, so a release can't ship a
   # binary that reports another version. A trial tag adds `-rc.N` to it, and
-  # its release is marked a prerelease.
+  # its release is marked a prerelease. Anywhere but on a `gui-v` tag there is
+  # no tag to compare, and the version is Cargo.toml's.
   check:
     runs-on: ubuntu-latest
     outputs:
@@ -28,16 +35,19 @@ jobs:
       - uses: actions/checkout@v7
       - id: check
         env:
-          TAG: ${{ github.ref_name }}
+          REF: ${{ github.ref }}
         run: |
           binary="$(grep -m1 '^version = ' gui/Cargo.toml | sed -E 's/^version = "(.*)"$/\1/')"
-          version="${TAG#gui-v}"
+          case $REF in
+            refs/tags/gui-v*) version="${REF#refs/tags/gui-v}" ;;
+            *) version=$binary ;;
+          esac
           if [ "$version" = "$binary" ]; then
             prerelease=false
           elif [[ "$version" =~ ^"$binary"-rc\.[0-9]+$ ]]; then
             prerelease=true
           else
-            echo "::error::$TAG doesn't match gui/Cargo.toml's version $binary: tag gui-v$binary, or gui-v$binary-rc.N for a trial"
+            echo "::error::${REF#refs/tags/} doesn't match gui/Cargo.toml's version $binary: tag gui-v$binary, or gui-v$binary-rc.N for a trial"
             exit 1
           fi
           {
@@ -49,18 +59,17 @@ jobs:
   # The release build per platform, packed into one folder per archive with
   # the licence and a pointer to the install docs. Linux builds on the
   # oldest runner there is, so the binary asks only for glibc 2.35. On
-  # Windows, gui/.cargo/config.toml links the C runtime statically.
+  # Windows, gui/.cargo/config.toml links the C runtime statically. Not for a
+  # run by hand, which mustn't release anything.
   build:
     needs: check
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/gui-v')
     strategy:
       fail-fast: false
       matrix:
         include:
           - os: ubuntu-22.04
             name: linux-x86_64
-            exe: roadmap-gui
-          - os: macos-latest
-            name: macos-arm64
             exe: roadmap-gui
           - os: windows-latest
             name: windows-x86_64
@@ -92,38 +101,18 @@ jobs:
           echo "$out"
           [ "$out" = "roadmap-gui $BINARY_VERSION" ]
       - name: Pack it
-        run: |
-          dir="roadmap-gui-$VERSION-$NAME"
-          mkdir -p "dist/$dir"
-          cp "target/release/$EXE" ../LICENSE "dist/$dir/"
-          cat > "dist/$dir/README.txt" <<EOF
-          roadmap-gui $VERSION for $NAME: a gitk-style window onto a repo's roadmap.
-
-          It needs the roadmap CLI, 3.0.0 or later, and 3.1.0 to edit: npm install -g simple-agentic-roadmap-skill
-          Run it inside a repo, or give it a folder: roadmap-gui [PATH] [--cli "<command>"]
-
-          Installing, and what each platform needs:
-          https://github.com/${GITHUB_REPOSITORY}/blob/master/gui/README.md#installing
-          EOF
-          cd dist
-          if [ "$RUNNER_OS" = Windows ]; then
-            7z a -tzip "$dir.zip" "$dir" >/dev/null
-          else
-            # No ._* AppleDouble files from macOS's tar.
-            COPYFILE_DISABLE=1 tar -czf "$dir.tar.gz" "$dir"
-          fi
-          rm -r "$dir"
-          ls -l
+        run: ../.github/gui-pack.sh
       - uses: actions/upload-artifact@v7
         with:
           name: roadmap-gui-${{ matrix.name }}
           path: gui/dist/*
           if-no-files-found: error
 
-  # Only once every platform has built: the checksums, then the release,
+  # Only once Linux and Windows have built: the checksums, then the release,
   # created as a draft with everything attached and only then published.
   publish:
     needs: [check, build]
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/gui-v')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -141,19 +130,29 @@ jobs:
       - name: Checksums
         working-directory: dist
         run: |
+          # Those two and nothing else: SHA256SUMS is never touched again.
+          want="roadmap-gui-$VERSION-linux-x86_64.tar.gz
+          roadmap-gui-$VERSION-windows-x86_64.zip"
+          got="$(ls -A)"
+          if [ "$got" != "$want" ]; then
+            echo "::error::dist must hold the Linux and Windows archives alone, and holds: ${got//$'\n'/ }"
+            exit 1
+          fi
           sha256sum roadmap-gui-* > SHA256SUMS
           cat SHA256SUMS
       - name: Release notes
         run: |
           cat > notes.md <<EOF
           roadmap-gui $VERSION, a gitk-style window onto a repo's roadmap, as a
-          prebuilt binary for Linux x86_64 (glibc 2.35 or newer), macOS on Apple
-          Silicon, and Windows x86_64.
+          prebuilt binary for Linux x86_64 (glibc 2.35 or newer) and Windows
+          x86_64. macOS, on Apple Silicon only, is a beta: its archive may be
+          added later, or not at all, with a checksum file of its own,
+          SHA256SUMS-macos.
 
           It drives the roadmap CLI, which it needs installed: 3.0.0 or later to
           read a roadmap, and 3.1.0 or later to edit it and show check's problems
           (\`npm install -g simple-agentic-roadmap-skill\`). How to install it,
-          check it against SHA256SUMS, and what each platform needs:
+          check it against its checksum file, and what each platform needs:
           [Installing](https://github.com/${GITHUB_REPOSITORY}/blob/${TAG}/gui/README.md#installing).
 
           The binaries are unsigned.
@@ -164,3 +163,71 @@ jobs:
           if [ "$PRERELEASE" = true ]; then flags+=(--prerelease); fi
           gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag "${flags[@]}"
           gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest=false
+
+  # The macOS beta: tested, built and packed. Nothing but attach-macos needs
+  # it, so a runner that never comes holds nothing up. Its artifact is named
+  # outside publish's `roadmap-gui-*`, so a quick build can't end up in the
+  # release and in SHA256SUMS.
+  macos:
+    needs: check
+    runs-on: macos-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: gui
+        shell: bash
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+      BINARY_VERSION: ${{ needs.check.outputs.binary_version }}
+      NAME: macos-arm64
+      EXE: roadmap-gui
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install the pinned Rust toolchain
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: gui
+          save-if: false
+      - run: cargo test --locked
+      - run: cargo build --release --locked
+      - name: The binary runs and reports the version
+        run: |
+          out="$("target/release/$EXE" --version)"
+          echo "$out"
+          [ "$out" = "roadmap-gui $BINARY_VERSION" ]
+      - name: Pack it
+        run: ../.github/gui-pack.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: macos-beta
+          path: gui/dist/*
+          if-no-files-found: error
+
+  # Adds the macOS archive and SHA256SUMS-macos to the published release:
+  # after publish for a pushed tag, and by hand for a tag published earlier.
+  # `!cancelled()` lets it run when publish was skipped.
+  attach-macos:
+    needs: [macos, publish]
+    if: >-
+      !cancelled() && needs.macos.result == 'success' &&
+      startsWith(github.ref, 'refs/tags/gui-v') &&
+      (github.event_name == 'workflow_dispatch' || needs.publish.result == 'success')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    # One at a time per tag, and none cancelled halfway through an upload.
+    concurrency:
+      group: attach-macos-${{ github.ref }}
+      cancel-in-progress: false
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v7
+        with:
+          name: macos-beta
+          path: dist
+      - name: Add it to the release
+        run: .github/gui-attach.sh "dist/roadmap-gui-${TAG#gui-v}-macos-arm64.tar.gz"

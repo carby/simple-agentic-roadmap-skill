@@ -77,6 +77,9 @@ jobs:
           .github/ci-areas.test.mjs
           .github/ci-changes.test.mjs
           .github/ci-workflow.test.mjs
+          .github/gui-attach.test.mjs
+          .github/gui-pack.test.mjs
+          .github/gui-release.test.mjs
       - name: actionlint
         working-directory: .
         run: |
@@ -196,20 +199,19 @@ jobs:
         env:
           ROADMAP_CLI: node ${{ github.workspace }}/cli/bin/roadmap.js
 
-  # The gate on the other platforms: the GUI's tests on macOS and Windows,
-  # building only what they need. The gui job covers Linux. The tests that
-  # run the real CLI are ignored here. On Windows the shell-script fake CLIs
-  # are gated out, and .cmd fakes run instead, with the runner's node. The
-  # cache is saved from master only. It isn't part of the `ci` gate: a macOS
-  # runner can be unavailable for a quarter of an hour, and that mustn't
-  # block a merge.
+  # The gate on the other platform: the GUI's tests on Windows, building only
+  # what they need. The gui job covers Linux. The tests that run the real CLI
+  # are ignored here. The shell-script fake CLIs are gated out on Windows, and
+  # .cmd fakes run instead, with the runner's node. The cache is saved from
+  # master only. It isn't part of the `ci` gate. macOS is a beta, which only
+  # gui-release.yml builds.
   gui-platforms:
     needs: changes
     if: needs.changes.outputs.platforms == 'true'
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest]
+        os: [windows-latest]
     name: gui-platforms (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
@@ -250,9 +252,6 @@ jobs:
         include:
           - os: ubuntu-latest
             name: linux-x86_64
-            exe: roadmap-gui
-          - os: macos-latest
-            name: macos-arm64
             exe: roadmap-gui
           - os: windows-latest
             name: windows-x86_64

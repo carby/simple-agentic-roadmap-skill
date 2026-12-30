@@ -1,3 +1,5 @@
 roadmap/README.md merge=roadmap
 roadmap/done.md merge=roadmap
 roadmap/decisions.md merge=union
+# Git on the Windows runner would give them CRLF, which bash can't be trusted with.
+*.sh text eol=lf

@@ -88,7 +88,7 @@ The tests fail until all four are done.
 hand. It has these jobs:
 - `changes`: decides which of the others run, and finds the last green run.
 - `quick`, on every run: `docs.test.ts`, which reads files from almost every
-  area, the tests of CI's own scripts and workflow (`.github/*.test.mjs`),
+  area, the tests of CI's own scripts and workflows (`.github/*.test.mjs`),
   actionlint, and shellcheck on `.github/*.sh`.
 - `cli`: lint, types and every test but `docs.test.ts`, then the CLI bundled
   the way `roadmap.zip` carries it, run against the fixture. It runs twice:
@@ -97,19 +97,22 @@ hand. It has these jobs:
   `engines` allows.
 - `gui`: the GUI's format, lint, build and tests on Linux, with the CLI built
   from the same commit, the tests that need it included (`--include-ignored`).
-- `gui-platforms`: the GUI's tests on macOS and Windows, without the real CLI.
+- `gui-platforms`: the GUI's tests on Windows, without the real CLI.
 - `action`: runs the client-side check the way a consuming repo does, through
   `uses: ./`, with this commit packed into a tarball and passed as the action's
   `package` input. It checks the fixture, and it checks this repo's own
   `roadmap/` with `--base`. In between, it plants files at the workspace root
   that the action must not run, and removes them again.
-- `gui-delivery`: the GUI's binaries, on master and on a run started by hand,
-  when `gui-platforms` ran and it and `gui` passed.
+- `gui-delivery`: the GUI's Linux and Windows binaries, on master and on a run
+  started by hand, when `gui-platforms` ran and it and `gui` passed.
 - `ci`: the gate. `changes` and `quick` must pass, and `cli`, `gui` and
   `action` must pass when their paths changed and be skipped when they didn't.
   Besides CodeQL, it is the only check the master ruleset requires.
-  `gui-platforms` isn't part of it, so a macOS runner that never comes can't
-  block a merge.
+  `gui-platforms` isn't part of it.
+
+No job here runs on macOS, and a test fails if one asks for it. macOS is a beta
+of the GUI only, which `gui-release.yml` tests and builds (see
+[A GUI release](#a-gui-release)).
 
 Besides `quick`, a change runs only the jobs its paths need, by the map in
 `.github/ci-areas.sh`, which follows what each job reads. The first line that
@@ -218,9 +221,21 @@ release notes. People read it before they bump the package.
 The GUI in `gui/` is released as prebuilt binaries on `gui-vX.Y.Z` tags,
 apart from the CLI. Pushing the tag is the whole release:
 `.github/workflows/gui-release.yml` builds Linux x86_64 (on Ubuntu 22.04,
-so glibc 2.35), macOS arm64 and Windows x86_64, and only once all three
-have built does it create the release with the archives and `SHA256SUMS`,
-publish it, and leave it off "latest".
+so glibc 2.35) and Windows x86_64, and only once both have built does it
+create the release with the archives and `SHA256SUMS`, publish it, and leave
+it off "latest".
+
+macOS arm64 is a beta. It is tested and built alongside, and nothing waits for
+it: if that passes, its archive and a checksum file of its own,
+`SHA256SUMS-macos`, are added to the published release. `SHA256SUMS` is never
+touched after publishing. To test and build a branch for macOS without a
+release:
+
+```bash
+gh workflow run gui-release.yml --ref <branch>
+```
+
+To release:
 
 ```bash
 # 0. A trial first, from the branch or master: the binaries, under a
@@ -242,8 +257,13 @@ git push github master gui-v0.2.0
 - **Never create a GUI release by hand,** in the web UI least of all: "Set
   as latest" is ticked there by default, which would take `releases/latest`
   away from the CLI's `roadmap.zip`.
-- **If a build fails,** nothing is released: fix it and re-run the failed
-  jobs, or delete the tag (`git push github :refs/tags/gui-v0.2.0` and
+- **If the Linux or Windows build fails,** nothing is released:
+  re-run the failed jobs if it was a hiccup. Otherwise fix it, delete the tag (`git push github :refs/tags/gui-v0.2.0` and
   `git tag -d gui-v0.2.0`) and push it again.
+- **If the macOS build is missing** (no runner came, say), start it again:
+  - within 30 days, "Re-run failed jobs" on the release's run. Never "Re-run
+    all jobs", which would try to create the release again;
+  - or `gh workflow run gui-release.yml --ref <tag>`. Not for tags up to
+    `gui-v0.3.0`, which have the old workflow, and their macOS archive.
 - **The CLI comes first** when the GUI needs something from it: release
   the CLI, then the GUI, and say in the GUI's README which CLI it needs.
